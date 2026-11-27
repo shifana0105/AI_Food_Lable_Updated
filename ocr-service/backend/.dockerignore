@@ -1,0 +1,17 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+temp/*
+!temp/.gitkeep
+outputs/images/*
+!outputs/images/.gitkeep
+outputs/json/*
+!outputs/json/.gitkeep
+.paddleocr/
+catboost_info/
+tests/
+.env
+.env.local
+*.zip

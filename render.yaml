@@ -1,0 +1,24 @@
+# Render Blueprint for the OCR service — the one piece of this project
+# that cannot run on Vercel (PaddleOCR needs a real persistent process,
+# not a short-lived serverless function). Deploy with:
+#   1. Push this repo to GitHub/GitLab.
+#   2. In Render: New -> Blueprint -> point it at this repo.
+#   3. Render finds this file automatically and builds from the
+#      Dockerfile in ocr-service/backend/.
+#   4. Once deployed, copy the service's URL and set it as
+#      OCR_SERVICE_URL in the Node backend's Vercel environment
+#      variables (see backend/.env.example).
+services:
+  - type: web
+    name: nutriscan-ocr-service
+    runtime: docker
+    dockerfilePath: ./ocr-service/backend/Dockerfile
+    dockerContext: ./ocr-service/backend
+    plan: starter
+    region: oregon
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PORT
+        value: 8000
+      - key: GEMINI_API_KEY
+        sync: false

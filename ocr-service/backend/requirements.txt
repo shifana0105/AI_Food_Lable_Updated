@@ -1,0 +1,36 @@
+# Python 3.11
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+
+python-multipart==0.0.20
+
+pydantic==2.10.4
+pydantic-settings==2.7.1
+
+# --- PaddleOCR: the primary (and only, by default) label-reading engine ---
+paddlepaddle==2.6.2
+paddleocr==2.8.1
+
+opencv-python-headless==4.10.0.84
+
+numpy==1.26.4
+
+Pillow==10.4.0
+
+# --- Trained health-score models (Random Forest + CatBoost) ---
+# joblib.load() deserializes the RF .pkl; scikit-learn must be
+# installed for that object to unpickle correctly, even though
+# nothing imports sklearn directly. catboost loads its own .cbm
+# format via CatBoostClassifier.load_model().
+joblib==1.4.2
+scikit-learn>=1.3,<2.0
+catboost>=1.2,<2.0
+pandas>=2.0
+
+pytest==8.3.4
+
+httpx==0.28.1
+
+# --- Optional: only needed if Gemini Vision is re-enabled later.
+# Not imported by the default /api/v1/upload flow (PaddleOCR-only).
+google-genai
