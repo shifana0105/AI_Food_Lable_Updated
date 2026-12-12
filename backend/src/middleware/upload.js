@@ -22,7 +22,7 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/bmp"];
+const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/bmp" , "image/avif"];
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 const storage = multer.diskStorage({
