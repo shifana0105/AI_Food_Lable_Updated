@@ -55,7 +55,25 @@ class JSONFormatter:
                         unit=None,
                     )
 
-                return ParsedNutritionValue(**data)
+                # Handle values that are already dictionaries
+                if isinstance(data, dict):
+                    return ParsedNutritionValue(
+                        value=data.get("value"),
+                        unit=data.get("unit"),
+                    )
+
+                # Handle values that are plain numbers
+                if isinstance(data, (int, float)):
+                    return ParsedNutritionValue(
+                        value=float(data),
+                        unit=None,
+                    )
+
+                # Handle unexpected data types safely
+                return ParsedNutritionValue(
+                    value=None,
+                    unit=None,
+                )
 
             parsed_label_model = ParsedLabel(
 

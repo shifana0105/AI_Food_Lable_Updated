@@ -54,8 +54,8 @@ class Settings(BaseSettings):
     OUTPUT_JSON_FOLDER: Path = OUTPUT_FOLDER / "json"
 
     MAX_FILE_SIZE: int = 15 * 1024 * 1024
-    ALLOWED_EXTENSIONS: str = "jpg,jpeg,png"
-    ALLOWED_MIME_TYPES: str = "image/jpeg,image/png"
+    ALLOWED_EXTENSIONS: str = "jpg,jpeg,png,webp,avif,heic,bmp,gif"
+    ALLOWED_MIME_TYPES: str = "image/jpeg,image/png,image/webp,image/avif,image/heic,image/bmp,image/gif"
 
     OCR_LANGUAGE: str = "en"
     OCR_USE_ANGLE_CLS: bool = True

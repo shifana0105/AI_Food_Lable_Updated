@@ -99,18 +99,26 @@ def load_image(path: Path) -> Optional[np.ndarray]:
     return image
 
 
-def is_decodable_image(content: bytes) -> bool:
-    """Verify that raw bytes decode into a valid image.
 
-    Args:
-        content: Raw file bytes.
+def is_decodable_image(content) -> bool:
+    """Verify that raw bytes or a file path decode into a valid image."""
+    try:
+        # Read bytes when a file path is provided
+        if isinstance(content, (str, Path)):
+            content = Path(content).read_bytes()
 
-    Returns:
-        True if OpenCV can decode the bytes into an image.
-    """
-    buffer = np.frombuffer(content, dtype=np.uint8)
-    image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
-    return image is not None
+        if not isinstance(content, bytes) or not content:
+            return False
+
+        buffer = np.frombuffer(content, dtype=np.uint8)
+        image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
+
+        return image is not None
+
+    except (OSError, ValueError, TypeError) as exc:
+        logger.warning("Image decoding validation failed: %s", exc)
+        return False
+
 
 
 def delete_file(path: Path) -> None:
