@@ -80,10 +80,21 @@ class ParsedServing(BaseModel):
 
 
 class ParsedNutritionValue(BaseModel):
-    """Single nutrition value."""
+    """Single nutrition value.
+
+    ``comparison`` keeps the qualifier printed on the label when the
+    amount is a threshold or an approximation, so the UI never turns
+    "less than 1 g" into the exact value 1 g:
+    ``'<'`` (less than), ``'>'`` (greater than), ``'~'`` (about).
+    ``None`` means the number is exact.
+    """
 
     value: float | None = None
     unit: str | None = None
+    comparison: str | None = Field(
+        default=None,
+        description="Threshold/approximation marker: '<', '>' or '~'; null when exact.",
+    )
 
 
 class ParsedNutrition(BaseModel):

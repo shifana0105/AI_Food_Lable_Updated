@@ -16,6 +16,7 @@ import {
 
 import { getProfile, saveProfile, updatePassword, updateEmail, getStoredUser } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
 import Chip from '../components/Chip';
 import { classifyBMI, bmiToSeverity } from '../utils/clinicalThresholds';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS, VIBRANT, STATUS } from '../constants/theme';
@@ -116,6 +117,7 @@ export default function ProfileScreen() {
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
   const [fitnessGoal, setFitnessGoal] = useState(null);
+  const { t, language, setLanguage, languages } = useI18n();
   const [dietaryPreference, setDietaryPreference] = useState(null);
   const [allergies, setAllergies] = useState([]);
   const [diseases, setDiseases] = useState([]);
@@ -510,9 +512,9 @@ export default function ProfileScreen() {
           <Animated.View style={[styles.overlay, { opacity: overlayAnim }]} />
           <Animated.View style={[styles.slidingMenu, { transform: [{ translateX: slideAnim }] }]}>
             <View style={styles.menuHeader}>
-              <Text style={styles.menuTitle}>Menu</Text>
+              <Text style={styles.menuTitle}>{t('profile_menu')}</Text>
               <TouchableOpacity onPress={closeMenu}>
-                <Text style={styles.closeButton}>Close</Text>
+                <Text style={styles.closeButton}>{t('common_close')}</Text>
               </TouchableOpacity>
             </View>
             
@@ -524,6 +526,39 @@ export default function ProfileScreen() {
             )}
             
             <View style={styles.menuItems}>
+              <View style={{ paddingHorizontal: SPACING.lg, paddingBottom: SPACING.md, gap: 4 }}>
+                <Text style={styles.menuItemText}>{t('profile_language')}</Text>
+                <Text style={{ fontSize: 11, color: COLORS.textMuted }}>{t('profile_languageHint')}</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                  {languages.map((lang) => (
+                    <TouchableOpacity
+                      key={lang.code}
+                      onPress={() => setLanguage(lang.code)}
+                      accessibilityRole="button"
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: language === lang.code ? COLORS.secondary : COLORS.border,
+                        backgroundColor: language === lang.code ? COLORS.secondary : 'transparent',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          fontFamily: FONT_FAMILIES.label,
+                          color: language === lang.code ? COLORS.white : COLORS.text,
+                        }}
+                      >
+                        {lang.nativeLabel}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
               <TouchableOpacity 
                 style={styles.menuItem} 
                 onPress={() => {
@@ -531,7 +566,7 @@ export default function ProfileScreen() {
                   setPasswordModalVisible(true);
                 }}
               >
-                <Text style={styles.menuItemText}>Change Password</Text>
+                <Text style={styles.menuItemText}>{t('profile_changePassword')}</Text>
               </TouchableOpacity>
               
               <TouchableOpacity 
@@ -541,14 +576,14 @@ export default function ProfileScreen() {
                   setEmailModalVisible(true);
                 }}
               >
-                <Text style={styles.menuItemText}>Update Email</Text>
+                <Text style={styles.menuItemText}>{t('profile_updateEmail')}</Text>
               </TouchableOpacity>
               
               <TouchableOpacity 
                 style={[styles.menuItem, styles.logoutItem]} 
                 onPress={handleLogout}
               >
-                <Text style={[styles.menuItemText, styles.logoutText]}>Logout</Text>
+                <Text style={[styles.menuItemText, styles.logoutText]}>{t('profile_logout')}</Text>
               </TouchableOpacity>
             </View>
           </Animated.View>

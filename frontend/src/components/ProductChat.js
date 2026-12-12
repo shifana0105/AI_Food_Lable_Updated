@@ -11,6 +11,7 @@ import {
 import * as Speech from 'expo-speech';
 
 import { sendChatMessage } from '../services/api';
+import { useI18n } from '../i18n';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS, VIBRANT } from '../constants/theme';
 
 // Voice input (speech-to-text) is only wired up on web, via the
@@ -28,6 +29,7 @@ function getWebSpeechRecognition() {
 }
 
 export default function ProductChat({ productContext = null, title = 'Ask NutriBot' }) {
+  const { language } = useI18n();
   const introText = productContext
     ? `Ask me anything about ${productContext.name || 'this product'} — how it fits your goals, allergies, or health conditions.`
     : "Ask me anything about nutrition, food, or your health goals.";
@@ -107,7 +109,8 @@ export default function ProductChat({ productContext = null, title = 'Ask NutriB
       // Only real conversation turns are sent as history — the initial
       // canned greeting isn't part of the actual exchange.
       const history = nextMessages.slice(1, -1);
-      const reply = await sendChatMessage(text, history, productContext);
+      // NutriBot answers in the language the user picked in the app.
+      const reply = await sendChatMessage(text, history, productContext, language);
       const replyIndex = nextMessages.length;
       setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
       if (autoSpeak) speak(reply, replyIndex);

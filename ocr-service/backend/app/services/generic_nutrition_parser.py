@@ -22,13 +22,52 @@ logger = get_logger(__name__)
 # Number tolerant of comma decimals: "7", "7.5", "7,5"
 _NUM = r'([0-9]+(?:[.,][0-9]+)?)'
 
-# Optional separators / "less than" markers between label and value.
-_SEP = r'\s*[:\-]?\s*(?:<|less\s+than)?\s*'
+# Optional separators / comparison markers between label and value, so
+# "Sodium approx 170 mg" and "Sugars less than 1 g" still match the
+# nutrient-specific patterns (and keep their canonical label).
+_SEP = (
+    r'\s*[:\-]?\s*'
+    r'(?:(?:<|≤|less\s+than|lower\s+than|>|≥|greater\s+than|more\s+than|'
+    r'~|≈|approx\.?|approximately|about|max(?:imum)?|up\s*to)\s*)?'
+)
 
 
 def _to_float(raw: str) -> float:
     """Convert an OCR number (possibly comma-decimal) to float."""
     return float(raw.replace(',', '.'))
+
+
+# A comparison marker that appears immediately BEFORE a nutrient number,
+# e.g. "Sugars less than 1 g" or "Sugars < 1g". The value is a threshold,
+# not an exact measurement, so it must be kept as such.
+_COMPARATOR_RE = re.compile(
+    r'(<|≤|less\s+than|lower\s+than|under|below|max(?:imum)?|up\s*to|'
+    r'>|≥|greater\s+than|higher\s+than|more\s+than|over|above|'
+    r'approx\.?|approximately|about|~|≈|±)\s*$',
+    re.I,
+)
+
+
+def _comparison_before(line: str, index: int):
+    """Return '<', '>', '~' or None for the marker before ``index``.
+
+    ``index`` is the start of the matched number. Only the text just
+    before the number is inspected, so a comparator elsewhere on the
+    line cannot attach to the wrong nutrient.
+    """
+    m = _COMPARATOR_RE.search(line[:index])
+    if not m:
+        return None
+
+    token = m.group(1).lower()
+
+    if token in ('<', '≤', 'less than', 'lower than', 'under', 'below'):
+        return '<'
+    if token.startswith('max') or token.startswith('up'):
+        return '<'
+    if token in ('>', '≥', 'greater than', 'higher than', 'more than', 'over', 'above'):
+        return '>'
+    return '~'
 
 
 class GenericNutritionParser:
@@ -200,8 +239,14 @@ class GenericNutritionParser:
             value = _to_float(m.group(1))
             unit = m.group(2) if m.lastindex and m.lastindex >= 2 else None
             unit = (unit or default_unit).lower()
+            comparison = _comparison_before(line, m.start(1))
 
-            nutrients.append({'label': label, 'value': value, 'unit': unit})
+            nutrients.append({
+                'label': label,
+                'value': value,
+                'unit': unit,
+                'comparison': comparison,
+            })
             matched_labels.add(label)
 
         if nutrients:
@@ -217,7 +262,12 @@ class GenericNutritionParser:
                 'GenericNutritionParser fallback: label=%r value=%s unit=%s',
                 raw_label, value, unit,
             )
-            nutrients.append({'label': raw_label, 'value': value, 'unit': unit})
+            nutrients.append({
+                'label': raw_label,
+                'value': value,
+                'unit': unit,
+                'comparison': _comparison_before(line, m.start(2)),
+            })
 
         return nutrients
 

@@ -142,6 +142,9 @@ class NutritionParserV2:
                 result["nutrition"][canonical] = {
                     "value": parsed["value"],
                     "unit": parsed["unit"],
+                    # '<' / '>' / '~' when the label stated a threshold or
+                    # an approximate amount (e.g. "Sugars less than 1 g").
+                    "comparison": parsed.get("comparison"),
                 }
 
         # self._derive_sodium_from_salt(result["nutrition"])

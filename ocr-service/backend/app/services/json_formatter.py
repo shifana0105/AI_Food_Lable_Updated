@@ -60,6 +60,7 @@ class JSONFormatter:
                     return ParsedNutritionValue(
                         value=data.get("value"),
                         unit=data.get("unit"),
+                        comparison=data.get("comparison"),
                     )
 
                 # Handle values that are plain numbers

@@ -11,6 +11,7 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 
 import { AuthProvider } from './src/context/AuthContext';
+import { I18nProvider } from './src/i18n';
 import AppNavigator from './src/navigation/AppNavigator';
 import SplashScreen from './src/screens/SplashScreen';
 import ErrorBoundary from './src/components/ErrorBoundary';
@@ -46,6 +47,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ErrorBoundary>
+        <I18nProvider>
         <AuthProvider>
           <StatusBar style="dark" />
           <LinearGradient colors={['#FCF9F2', '#FCF9F2', '#F6F3EC']} style={styles.appShell}>
@@ -63,6 +65,7 @@ export default function App() {
             </View>
           </LinearGradient>
         </AuthProvider>
+        </I18nProvider>
       </ErrorBoundary>
     </SafeAreaProvider>
   );

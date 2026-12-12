@@ -15,10 +15,12 @@ import {
 } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 
 export default function RegisterScreen({ navigation }) {
   const { register } = useAuth();
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 900;
 
@@ -56,20 +58,20 @@ export default function RegisterScreen({ navigation }) {
     const cleanEmail = email.trim().toLowerCase();
 
     if (!cleanName || !cleanEmail || !password) {
-      setError('Please fill in all fields.');
+      setError(t('register_errFields'));
       return;
     }
     const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
     if (!EMAIL_REGEX.test(cleanEmail)) {
-      setError('Please enter a valid email address.');
+      setError(t('register_errEmail'));
       return;
     }
     if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+      setError(t('register_errShort'));
       return;
     }
     if (password !== confirmPassword) {
-      setError('Passwords do not match.');
+      setError(t('register_errMismatch'));
       return;
     }
 
@@ -77,7 +79,7 @@ export default function RegisterScreen({ navigation }) {
     try {
       await register(cleanName, cleanEmail, password);
     } catch (e) {
-      setError(e.message || 'Unable to create your account. Please try again.');
+      setError(e.message || t('register_errGeneric'));
     } finally {
       setSubmitting(false);
     }
@@ -90,30 +92,30 @@ export default function RegisterScreen({ navigation }) {
       </View>
 
       <View style={styles.header}>
-        <Text style={styles.title}>Create your account</Text>
-        <Text style={styles.subtitle}>Start making healthier food choices, tailored to you.</Text>
+        <Text style={styles.title}>{t('register_title')}</Text>
+        <Text style={styles.subtitle}>{t('register_subtitle')}</Text>
       </View>
 
       <View style={styles.form}>
         <View style={styles.field}>
-          <Text style={styles.label}>Full name</Text>
+          <Text style={styles.label}>{t('register_name')}</Text>
           <TextInput
             style={styles.input}
             value={name}
             onChangeText={setName}
-            placeholder="Jane Doe"
+            placeholder={t('register_namePlaceholder')}
             placeholderTextColor={COLORS.outline}
             autoComplete="name"
           />
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>Email</Text>
+          <Text style={styles.label}>{t('login_email')}</Text>
           <TextInput
             style={styles.input}
             value={email}
             onChangeText={setEmail}
-            placeholder="you@example.com"
+            placeholder={t('login_emailPlaceholder')}
             placeholderTextColor={COLORS.outline}
             keyboardType="email-address"
             autoCapitalize="none"
@@ -122,12 +124,12 @@ export default function RegisterScreen({ navigation }) {
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>Password</Text>
+          <Text style={styles.label}>{t('login_password')}</Text>
           <TextInput
             style={styles.input}
             value={password}
             onChangeText={setPassword}
-            placeholder="At least 6 characters"
+            placeholder={t('register_passwordPlaceholder')}
             placeholderTextColor={COLORS.outline}
             secureTextEntry
             autoComplete="new-password"
@@ -135,12 +137,12 @@ export default function RegisterScreen({ navigation }) {
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>Confirm password</Text>
+          <Text style={styles.label}>{t('register_confirm')}</Text>
           <TextInput
             style={styles.input}
             value={confirmPassword}
             onChangeText={setConfirmPassword}
-            placeholder="Repeat your password"
+            placeholder={t('register_repeatPlaceholder')}
             placeholderTextColor={COLORS.outline}
             secureTextEntry
             autoComplete="new-password"
@@ -158,15 +160,15 @@ export default function RegisterScreen({ navigation }) {
           {submitting ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
-            <Text style={styles.buttonText}>Sign Up</Text>
+            <Text style={styles.buttonText}>{t('register_button')}</Text>
           )}
         </TouchableOpacity>
       </View>
 
       <View style={styles.footer}>
-        <Text style={styles.footerText}>Already have an account?</Text>
+        <Text style={styles.footerText}>{t('register_haveAccount')}</Text>
         <TouchableOpacity onPress={() => navigation.navigate('Login')} accessibilityRole="link">
-          <Text style={styles.footerLink}>Log in</Text>
+          <Text style={styles.footerLink}>{t('register_logIn')}</Text>
         </TouchableOpacity>
       </View>
     </Animated.View>
@@ -183,11 +185,9 @@ export default function RegisterScreen({ navigation }) {
           />
           <View style={styles.splitOverlay} />
           <View style={styles.splitCaption}>
-            <Text style={styles.splitCaptionKicker}>ORGANIC PRECISION</Text>
-            <Text style={styles.splitCaptionTitle}>Nutrition,{'\n'}personalized.</Text>
-            <Text style={styles.splitCaptionBody}>
-              Tell us your goals, diet, and allergies once — every label you scan afterward is scored just for you.
-            </Text>
+            <Text style={styles.splitCaptionKicker}>{t('register_kicker')}</Text>
+            <Text style={styles.splitCaptionTitle}>{t('register_captionTitle')}</Text>
+            <Text style={styles.splitCaptionBody}>{t('register_captionBody')}</Text>
           </View>
         </View>
         <ScrollView style={styles.splitFormPanel} contentContainerStyle={styles.splitFormContent}>

@@ -6,23 +6,31 @@ import { getProfile, findAlternatives } from '../services/api';
 import { computePersonalizedMatch, personalizeAlternative, hasDietConflict, FACTOR_CATEGORY_LABELS } from '../utils/personalization';
 import { classifyNovaGroup, classifyIngredient } from '../utils/novaClassifier';
 import { percentDV, dvTier } from '../utils/dailyValues';
+import {
+  formatNutritionValue,
+  perServingToPer100,
+  roundNutrition,
+  servingSizeInGrams,
+  isAlreadyPer100,
+} from '../utils/nutritionBasis';
+import { useI18n } from '../i18n';
 import ProductChat from '../components/ProductChat';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS, VIBRANT, STATUS } from '../constants/theme';
 
 // Keys match the backend's parsed_label.nutrition shape exactly
 // (see ocr-service/backend/app/services/nutrition_pipeline.py).
 const NUTRIENT_ROWS = [
-  { key: 'energy', label: 'Energy', unit: 'kcal' },
-  { key: 'protein', label: 'Protein', unit: 'g' },
-  { key: 'carbohydrates', label: 'Carbohydrates', unit: 'g' },
-  { key: 'sugars', label: 'Sugars', unit: 'g' },
-  { key: 'added_sugar', label: 'Added Sugar', unit: 'g' },
-  { key: 'fat', label: 'Total Fat', unit: 'g' },
-  { key: 'saturated_fat', label: 'Saturated Fat', unit: 'g' },
-  { key: 'trans_fat', label: 'Trans Fat', unit: 'g' },
-  { key: 'fiber', label: 'Fiber', unit: 'g' },
-  { key: 'sodium', label: 'Sodium', unit: 'g' },
-  { key: 'cholesterol', label: 'Cholesterol', unit: 'mg' },
+  { key: 'energy', labelKey: 'nutrient_energy', unit: 'kcal' },
+  { key: 'protein', labelKey: 'nutrient_protein', unit: 'g' },
+  { key: 'carbohydrates', labelKey: 'nutrient_carbohydrates', unit: 'g' },
+  { key: 'sugars', labelKey: 'nutrient_sugars', unit: 'g' },
+  { key: 'added_sugar', labelKey: 'nutrient_added_sugar', unit: 'g' },
+  { key: 'fat', labelKey: 'nutrient_fat', unit: 'g' },
+  { key: 'saturated_fat', labelKey: 'nutrient_saturated_fat', unit: 'g' },
+  { key: 'trans_fat', labelKey: 'nutrient_trans_fat', unit: 'g' },
+  { key: 'fiber', labelKey: 'nutrient_fiber', unit: 'g' },
+  { key: 'sodium', labelKey: 'nutrient_sodium', unit: 'g' },
+  { key: 'cholesterol', labelKey: 'nutrient_cholesterol', unit: 'mg' },
 ];
 
 // Vitamin/mineral entries come from the backend as { value, unit }
@@ -72,10 +80,10 @@ const DV_TIER_COLORS = {
 };
 
 const DV_ROWS = [
-  { key: 'fiber', label: 'Dietary Fibre', unit: 'g', featureKey: 'fiber_100g', goodWhenHigh: true },
-  { key: 'sodium', label: 'Sodium', unit: 'mg', featureKey: 'sodium_100g', toMg: true },
-  { key: 'addedSugar', label: 'Free Sugars', unit: 'g', featureKey: 'sugars_100g' },
-  { key: 'saturatedFat', label: 'Saturated Fat', unit: 'g', featureKey: 'saturated-fat_100g' },
+  { key: 'fiber', labelKey: 'nutrient_dietary_fibre', unit: 'g', featureKey: 'fiber_100g', goodWhenHigh: true },
+  { key: 'sodium', labelKey: 'nutrient_sodium', unit: 'mg', featureKey: 'sodium_100g', toMg: true },
+  { key: 'addedSugar', labelKey: 'nutrient_free_sugars', unit: 'g', featureKey: 'sugars_100g' },
+  { key: 'saturatedFat', labelKey: 'nutrient_saturated_fat', unit: 'g', featureKey: 'saturated-fat_100g' },
 ];
 
 // Quick Facts strip config: status is derived from the validated,
@@ -84,23 +92,23 @@ const DV_ROWS = [
 // per-serving value from parsed_label.nutrition when available.
 const QUICK_FACTS = [
   {
-    key: 'energy', nutritionKey: 'energy', featureKey: 'energy_100g', label: 'Energy',
+    key: 'energy', nutritionKey: 'energy', featureKey: 'energy_100g', labelKey: 'facts_energy',
     status: (v) => (v > 400 ? 'high' : v > 150 ? 'moderate' : 'good'),
   },
   {
-    key: 'sugars', nutritionKey: 'sugars', featureKey: 'sugars_100g', label: 'Sugar',
+    key: 'sugars', nutritionKey: 'sugars', featureKey: 'sugars_100g', labelKey: 'facts_sugar',
     status: (v) => (v > 22.5 ? 'high' : v > 5 ? 'moderate' : 'good'),
   },
   {
-    key: 'saturated_fat', nutritionKey: 'saturated_fat', featureKey: 'saturated-fat_100g', label: 'Saturated Fat',
+    key: 'saturated_fat', nutritionKey: 'saturated_fat', featureKey: 'saturated-fat_100g', labelKey: 'facts_saturated_fat',
     status: (v) => (v > 5 ? 'high' : v > 1.5 ? 'moderate' : 'good'),
   },
   {
-    key: 'sodium', nutritionKey: 'sodium', featureKey: 'sodium_100g', label: 'Sodium',
+    key: 'sodium', nutritionKey: 'sodium', featureKey: 'sodium_100g', labelKey: 'facts_sodium',
     status: (v) => (v > 1.2 ? 'high' : v > 0.3 ? 'moderate' : 'good'),
   },
   {
-    key: 'protein', nutritionKey: 'protein', featureKey: 'proteins_100g', label: 'Protein',
+    key: 'protein', nutritionKey: 'protein', featureKey: 'proteins_100g', labelKey: 'facts_protein',
     status: (v) => (v >= 10 ? 'good' : v >= 5 ? 'moderate' : 'neutral'),
   },
 ];
@@ -153,6 +161,7 @@ function buildVerdict({ hasProfile, match, generalScore }) {
 }
 
 export default function ResultScreen({ route, navigation }) {
+  const { t } = useI18n();
   const { rawText = '', imageUri, result } = route.params ?? {};
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 860;
@@ -185,6 +194,16 @@ export default function ResultScreen({ route, navigation }) {
 
   const warnings = analysis?.warnings ?? [];
   const visibleNutrients = NUTRIENT_ROWS.filter((row) => nutrition[row.key]?.value != null);
+
+  // The printed values are normally per serving; the panel says which
+  // basis it is showing and only adds a per-100 g column when a gram
+  // serving size makes that conversion reliable.
+  const per100IsSource = isAlreadyPer100(parsed.serving);
+  const servingGrams = servingSizeInGrams(parsed.serving);
+  const showPer100Column = !per100IsSource && servingGrams != null;
+  const servingLabel = parsed.serving?.size
+    ? `${parsed.serving.size}${parsed.serving.unit || 'g'}`
+    : null;
 
   // [name, formatted display string] pairs, omitting any vitamin/mineral
   // with no usable value instead of ever rendering "[object Object]".
@@ -390,10 +409,10 @@ export default function ResultScreen({ route, navigation }) {
     return (
       <ScrollView style={styles.flex} contentContainerStyle={styles.container}>
         <View style={styles.emptyState}>
-          <Text style={styles.emptyStateTitle}>No scan result</Text>
-          <Text style={styles.emptyStateBody}>Scan a food label to see its health score here.</Text>
+          <Text style={styles.emptyStateTitle}>{t('result_noScan')}</Text>
+          <Text style={styles.emptyStateBody}>{t('result_noScanBody')}</Text>
           <TouchableOpacity style={styles.button} onPress={() => navigation.navigate('MainTabs', { screen: 'Scan' })} accessibilityRole="button">
-            <Text style={styles.buttonText}>Scan a Label</Text>
+            <Text style={styles.buttonText}>{t('result_scanLabel')}</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -414,7 +433,7 @@ export default function ResultScreen({ route, navigation }) {
             {brand ? <Text style={styles.brandText}>{brand}</Text> : null}
             {parsed.serving?.size ? (
               <Text style={styles.servingText}>
-                Serving: {parsed.serving.size}{parsed.serving.unit || 'g'} · {(parsed.serving.type || 'per serving').replace(/_/g, ' ')}
+                {t('result_serving')}: {parsed.serving.size}{parsed.serving.unit || 'g'} · {(parsed.serving.type || 'per_serving').replace(/_/g, ' ')}
               </Text>
             ) : null}
 
@@ -520,7 +539,8 @@ export default function ResultScreen({ route, navigation }) {
                 {fact.display.value}{fact.display.unit}
               </Text>
               <Text style={styles.quickFactLabel}>
-                {fact.label}{fact.display.basis === '100g' ? ' /100g' : ''}
+                {t(fact.labelKey)}
+                {fact.display.basis === '100g' ? t('unit_per100g') : ` (${t('unit_perServing')})`}
               </Text>
             </View>
           ))}
@@ -530,7 +550,7 @@ export default function ResultScreen({ route, navigation }) {
       {/* ================= PRIORITY HEALTH SIGNALS ================= */}
       {priorityHealthSignals.length > 0 ? (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Priority Health Signals</Text>
+          <Text style={styles.sectionTitle}>{t('result_prioritySignals')}</Text>
           <View style={styles.signalsStack}>
             {priorityHealthSignals.map((signal, i) => (
               <View
@@ -569,7 +589,7 @@ export default function ResultScreen({ route, navigation }) {
       {/* ================= WARNINGS ================= */}
       {warnings.length > 0 ? (
         <View style={styles.warningCard}>
-          <Text style={styles.warningTitle}>Warnings</Text>
+          <Text style={styles.warningTitle}>{t('result_warnings')}</Text>
           {warnings.map((warning, i) => (
             <Text key={i} style={styles.warningText}>⚠ {warning}</Text>
           ))}
@@ -580,8 +600,8 @@ export default function ResultScreen({ route, navigation }) {
       {hasProfile && match?.factors?.length > 0 ? (
         <View style={styles.section}>
           <View style={styles.differsHeaderRow}>
-            <Text style={styles.sectionTitle}>Why This Differs For You</Text>
-            <Text style={styles.differsProfileTag}>Calibrated to your profile</Text>
+            <Text style={styles.sectionTitle}>{t('result_whyDiffers')}</Text>
+            <Text style={styles.differsProfileTag}>{t('result_calibrated')}</Text>
           </View>
           <View style={styles.differsCard}>
             {match.factors.map((factor, i) => (
@@ -613,7 +633,7 @@ export default function ResultScreen({ route, navigation }) {
       {/* ================= WHY THIS MATTERS (unified insights) ================= */}
       {insights.length > 0 ? (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Why this matters{hasProfile ? ' to you' : ''}</Text>
+          <Text style={styles.sectionTitle}>{hasProfile ? t('result_whyMattersYou') : t('result_whyMatters')}</Text>
           <View style={styles.insightsCard}>
             {insights.map((item, i) => (
               <View key={i} style={[styles.insightRow, i > 0 && styles.insightRowBorder]}>
@@ -633,9 +653,9 @@ export default function ResultScreen({ route, navigation }) {
       {/* ================= BETTER MATCHES FOR YOU ================= */}
       {showAlternatives && betterMatches.status !== 'idle' ? (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Better Matches for You</Text>
+          <Text style={styles.sectionTitle}>{t('result_betterMatches')}</Text>
           {betterMatches.status === 'loading' ? (
-            <Text style={styles.sectionSubtitle}>Searching Open Food Facts for real alternatives…</Text>
+            <Text style={styles.sectionSubtitle}>{t('result_searching')}</Text>
           ) : betterMatches.alternatives.length > 0 ? (
             <View style={styles.betterMatchesRow}>
               {betterMatches.alternatives.map((alt, i) => (
@@ -649,11 +669,11 @@ export default function ResultScreen({ route, navigation }) {
                     <Text style={styles.betterMatchName} numberOfLines={2}>{alt.name}</Text>
                     <Text style={styles.betterMatchBrand}>{alt.brand}</Text>
                     {alt.personalizedMatch?.score != null ? (
-                      <Text style={styles.betterMatchFit}>{alt.personalizedMatch.score}/100 fit for you</Text>
+                      <Text style={styles.betterMatchFit}>{t('result_fitForYou', { score: alt.personalizedMatch.score })}</Text>
                     ) : null}
                     <View style={styles.betterMatchGradeRow}>
                       <View style={styles.betterMatchGradeBadge}>
-                        <Text style={styles.betterMatchGradeText}>Grade {alt.grade}</Text>
+                        <Text style={styles.betterMatchGradeText}>{t('result_grade', { grade: alt.grade })}</Text>
                       </View>
                       <TouchableOpacity
                         onPress={() =>
@@ -672,7 +692,7 @@ export default function ResultScreen({ route, navigation }) {
                         }
                         accessibilityRole="button"
                       >
-                        <Text style={styles.betterMatchCompareLink}>Compare ›</Text>
+                        <Text style={styles.betterMatchCompareLink}>{t('result_compare')}</Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -680,7 +700,7 @@ export default function ResultScreen({ route, navigation }) {
               ))}
             </View>
           ) : (
-            <Text style={styles.sectionSubtitle}>No clearly better-rated alternatives found in this category yet.</Text>
+            <Text style={styles.sectionSubtitle}>{t('result_noBetter')}</Text>
           )}
         </View>
       ) : null}
@@ -688,10 +708,8 @@ export default function ResultScreen({ route, navigation }) {
       {/* ================= FIND BETTER ALTERNATIVES ================= */}
       {showAlternatives ? (
         <View style={styles.alternativesCard}>
-          <Text style={styles.alternativesTitle}>Not loving this one?</Text>
-          <Text style={styles.alternativesBody}>
-            See the full comparison against real, better-rated products in this category from Open Food Facts.
-          </Text>
+          <Text style={styles.alternativesTitle}>{t('result_notLoving')}</Text>
+          <Text style={styles.alternativesBody}>{t('result_alternativesBody')}</Text>
           <TouchableOpacity
             style={styles.alternativesButton}
             onPress={() =>
@@ -710,7 +728,7 @@ export default function ResultScreen({ route, navigation }) {
             }
             accessibilityRole="button"
           >
-            <Text style={styles.alternativesButtonText}>Find Better Alternatives</Text>
+            <Text style={styles.alternativesButtonText}>{t('result_findAlternatives')}</Text>
           </TouchableOpacity>
         </View>
       ) : null}
@@ -719,7 +737,7 @@ export default function ResultScreen({ route, navigation }) {
       {ingredients.length > 0 ? (
         <View style={styles.section}>
           <View style={styles.differsHeaderRow}>
-            <Text style={styles.sectionTitle}>Ingredient Breakdown</Text>
+            <Text style={styles.sectionTitle}>{t('result_ingredients')}</Text>
             {novaResult.group != null ? (
               <View
                 style={[
@@ -775,8 +793,8 @@ export default function ResultScreen({ route, navigation }) {
 
       {/* ================= NUTRITION FACTS (%DV bars, per 100g) ================= */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Nutrition Facts</Text>
-        <Text style={styles.sectionSubtitle}>Per 100g · % of FDA Daily Value</Text>
+        <Text style={styles.sectionTitle}>{t('result_nutritionFacts')}</Text>
+        <Text style={styles.sectionSubtitle}>{t('result_per100gDV')}</Text>
         <View style={styles.dvCard}>
           {DV_ROWS.map((row) => {
             const raw = features[row.featureKey];
@@ -795,7 +813,7 @@ export default function ResultScreen({ route, navigation }) {
             return (
               <View key={row.key} style={styles.dvRow}>
                 <View style={styles.dvRowHeader}>
-                  <Text style={styles.dvLabel}>{row.label}</Text>
+                  <Text style={styles.dvLabel}>{t(row.labelKey)}</Text>
                   <Text style={styles.dvValue}>
                     {displayValue}{row.unit} {pct != null ? `(${pct}% DV)` : ''}
                   </Text>
@@ -817,23 +835,51 @@ export default function ResultScreen({ route, navigation }) {
             onPress={() => setShowFullNutrition((v) => !v)}
             accessibilityRole="button"
           >
-            <Text style={styles.sectionTitle}>Full Nutrition Panel</Text>
-            <Text style={styles.collapseToggle}>{showFullNutrition ? 'Hide' : 'Show'}</Text>
+            <Text style={styles.sectionTitle}>{t('result_fullPanel')}</Text>
+            <Text style={styles.collapseToggle}>{showFullNutrition ? t('common_hide') : t('common_show')}</Text>
           </TouchableOpacity>
 
           {showFullNutrition ? (
             <>
               {visibleNutrients.length > 0 ? (
-                <View style={styles.nutritionCard}>
-                  {visibleNutrients.map((row, i) => (
-                    <View key={row.key} style={[styles.nutritionRow, i > 0 && styles.nutritionRowBorder]}>
-                      <Text style={styles.nutritionLabel}>{row.label}</Text>
-                      <Text style={styles.nutritionValue}>
-                        {nutrition[row.key]?.value ?? '-'} {nutrition[row.key]?.unit || row.unit}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
+                <>
+                  <Text style={styles.nutritionBasisHeading}>
+                    {per100IsSource
+                      ? t('result_per100g')
+                      : servingLabel
+                        ? t('result_perServing', { size: servingLabel })
+                        : t('result_serving')}
+                  </Text>
+                  <View style={styles.nutritionCard}>
+                    {visibleNutrients.map((row, i) => {
+                      const entry = nutrition[row.key] || {};
+                      const unit = entry.unit || row.unit;
+                      // Printed (usually per-serving) value, operator kept.
+                      const per100 = perServingToPer100(entry.value, parsed.serving);
+                      return (
+                        <View key={row.key} style={[styles.nutritionRow, i > 0 && styles.nutritionRowBorder]}>
+                          <Text style={styles.nutritionLabel}>{t(row.labelKey)}</Text>
+                          <View style={styles.nutritionValuesCol}>
+                            <Text style={styles.nutritionValue}>
+                              {formatNutritionValue(entry.value, unit, entry.comparison)}
+                            </Text>
+                            {per100 != null ? (
+                              <Text style={styles.nutritionBasisValue}>
+                                {entry.comparison ? '≈ ' : ''}
+                                {roundNutrition(per100)} {unit}{t('unit_per100g')}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                  {showPer100Column ? (
+                    <Text style={styles.nutritionBasisNote}>
+                      {t('result_per100g')}{' = '}{'× 100 ÷ '}{servingGrams}{' g'}
+                    </Text>
+                  ) : null}
+                </>
               ) : null}
 
               {(visibleVitamins.length > 0 || visibleMinerals.length > 0) ? (
@@ -864,7 +910,7 @@ export default function ResultScreen({ route, navigation }) {
       {rawText ? (
         <TouchableOpacity onPress={() => setShowRaw((v) => !v)} accessibilityRole="button" style={styles.rawToggle}>
           <Text style={styles.rawToggleText}>
-            {showRaw ? 'Hide scanned ingredient text' : 'Show scanned ingredient text'}
+            {showRaw ? t('result_hideScanned') : t('result_showScanned')}
           </Text>
         </TouchableOpacity>
       ) : null}
@@ -875,7 +921,7 @@ export default function ResultScreen({ route, navigation }) {
       ) : null}
 
       <TouchableOpacity style={styles.button} onPress={() => navigation.navigate('MainTabs', { screen: 'Scan' })} accessibilityRole="button">
-        <Text style={styles.buttonText}>Scan Another Label</Text>
+        <Text style={styles.buttonText}>{t('result_scanAnother')}</Text>
       </TouchableOpacity>
     </ScrollView>
   );
@@ -883,6 +929,26 @@ export default function ResultScreen({ route, navigation }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: COLORS.background },
+  nutritionValuesCol: { alignItems: 'flex-end' },
+  nutritionBasisHeading: {
+    fontSize: FONT_SIZES.xs,
+    fontWeight: '700',
+    color: COLORS.secondary,
+    fontFamily: FONT_FAMILIES.label,
+    marginBottom: SPACING.xs,
+  },
+  nutritionBasisValue: {
+    fontSize: 11,
+    color: COLORS.outline,
+    fontFamily: FONT_FAMILIES.body,
+    marginTop: 1,
+  },
+  nutritionBasisNote: {
+    fontSize: 10,
+    color: COLORS.outline,
+    fontFamily: FONT_FAMILIES.body,
+    marginTop: SPACING.xs,
+  },
   container: {
     padding: SPACING.lg,
     paddingBottom: 100,

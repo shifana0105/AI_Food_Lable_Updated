@@ -15,10 +15,13 @@ import {
 } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
+import { getRememberedEmail } from '../services/api';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 
 export default function LoginScreen({ navigation }) {
   const { login, sessionExpiredMessage } = useAuth();
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 900;
 
@@ -29,6 +32,16 @@ export default function LoginScreen({ navigation }) {
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
+
+  // Pre-fill the email used last time on this device. Only the email is
+  // remembered; the password field always starts empty.
+  useEffect(() => {
+    let mounted = true;
+    getRememberedEmail().then((saved) => {
+      if (mounted && saved) setEmail((current) => current || saved);
+    });
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     const shouldUseNativeDriver = Platform.OS !== 'web';
@@ -53,13 +66,13 @@ export default function LoginScreen({ navigation }) {
     const cleanEmail = email.trim().toLowerCase();
 
     if (!cleanEmail || !password) {
-      setError('Please enter your email and password.');
+      setError(t('login_errMissing'));
       return;
     }
 
     const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
     if (!EMAIL_REGEX.test(cleanEmail)) {
-      setError('Please enter a valid email address.');
+      setError(t('login_errEmail'));
       return;
     }
 
@@ -67,7 +80,7 @@ export default function LoginScreen({ navigation }) {
     try {
       await login(cleanEmail, password);
     } catch (e) {
-      setError(e.message || 'Unable to log in. Please try again.');
+      setError(e.message || t('login_errGeneric'));
     } finally {
       setSubmitting(false);
     }
@@ -80,18 +93,18 @@ export default function LoginScreen({ navigation }) {
       </View>
 
       <View style={styles.header}>
-        <Text style={styles.title}>Welcome back</Text>
-        <Text style={styles.subtitle}>Log in to continue your precision nutrition journey.</Text>
+        <Text style={styles.title}>{t('login_title')}</Text>
+        <Text style={styles.subtitle}>{t('login_subtitle')}</Text>
       </View>
 
       <View style={styles.form}>
         <View style={styles.field}>
-          <Text style={styles.label}>Email</Text>
+          <Text style={styles.label}>{t('login_email')}</Text>
           <TextInput
             style={styles.input}
             value={email}
             onChangeText={setEmail}
-            placeholder="you@example.com"
+            placeholder={t('login_emailPlaceholder')}
             placeholderTextColor={COLORS.outline}
             keyboardType="email-address"
             autoCapitalize="none"
@@ -100,12 +113,12 @@ export default function LoginScreen({ navigation }) {
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>Password</Text>
+          <Text style={styles.label}>{t('login_password')}</Text>
           <TextInput
             style={styles.input}
             value={password}
             onChangeText={setPassword}
-            placeholder="Your password"
+            placeholder={t('login_passwordPlaceholder')}
             placeholderTextColor={COLORS.outline}
             secureTextEntry
             autoComplete="password"
@@ -123,15 +136,15 @@ export default function LoginScreen({ navigation }) {
           {submitting ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
-            <Text style={styles.buttonText}>Log In</Text>
+            <Text style={styles.buttonText}>{t('login_button')}</Text>
           )}
         </TouchableOpacity>
       </View>
 
       <View style={styles.footer}>
-        <Text style={styles.footerText}>{"Don't have an account?"}</Text>
+        <Text style={styles.footerText}>{t('login_noAccount')}</Text>
         <TouchableOpacity onPress={() => navigation.navigate('Register')} accessibilityRole="link">
-          <Text style={styles.footerLink}>Sign up</Text>
+          <Text style={styles.footerLink}>{t('login_signUp')}</Text>
         </TouchableOpacity>
       </View>
     </Animated.View>
@@ -148,11 +161,9 @@ export default function LoginScreen({ navigation }) {
           />
           <View style={styles.splitOverlay} />
           <View style={styles.splitCaption}>
-            <Text style={styles.splitCaptionKicker}>ORGANIC PRECISION</Text>
-            <Text style={styles.splitCaptionTitle}>Know exactly{'\n'}what you eat.</Text>
-            <Text style={styles.splitCaptionBody}>
-              Scan any food label and get an instant, personalized health score built around your goals, diet, and allergies.
-            </Text>
+            <Text style={styles.splitCaptionKicker}>{t('login_kicker')}</Text>
+            <Text style={styles.splitCaptionTitle}>{t('login_captionTitle')}</Text>
+            <Text style={styles.splitCaptionBody}>{t('login_captionBody')}</Text>
           </View>
         </View>
         <ScrollView style={styles.splitFormPanel} contentContainerStyle={styles.splitFormContent}>
