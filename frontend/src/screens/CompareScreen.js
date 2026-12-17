@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIn
 
 import { findAlternatives, getProfile } from '../services/api';
 import { personalizeAlternative, hasDietConflict } from '../utils/personalization';
+import { useI18n } from '../i18n';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS, STATUS } from '../constants/theme';
 
 const GRADE_COLORS = { A: '#2E7D32', B: '#5B8C3A', C: '#B08900', D: '#C4551F', E: '#BA1A1A' };
@@ -27,7 +28,7 @@ function ComparisonRow({ label, ours, theirs, unit, lowerIsBetter = true }) {
         <Text style={[styles.compValue, oursIsBetter && styles.compValueBetter]}>
           {ours != null ? `${ours}${unit}` : '—'}
         </Text>
-        <Text style={styles.compVs}>vs</Text>
+        <Text style={styles.compVs}>{t('cmp_vs')}</Text>
         <Text style={[styles.compValue, theirsIsBetter && styles.compValueBetter]}>
           {theirs != null ? `${theirs}${unit}` : '—'}
         </Text>
@@ -37,6 +38,7 @@ function ComparisonRow({ label, ours, theirs, unit, lowerIsBetter = true }) {
 }
 
 export default function CompareScreen({ navigation, route }) {
+  const { t } = useI18n();
   const { productName, grade, ourStats, ingredients } = route.params ?? {};
 
   const [loading, setLoading] = useState(true);
@@ -50,6 +52,17 @@ export default function CompareScreen({ navigation, route }) {
   async function load() {
     setLoading(true);
     setError('');
+    // Opening the Compare tab directly has no scanned product context.
+    // Do not call the alternatives endpoint without a grade; show a
+    // clear empty state instead of a 400 error.
+    if (!grade) {
+      setCategory(null);
+      setAlternatives([]);
+      setRawCount(0);
+      setHasProfile(false);
+      setLoading(false);
+      return;
+    }
     try {
       // The user's profile drives filtering and ranking below — this
       // is what makes "better alternatives" mean "better FOR YOU"
@@ -87,7 +100,7 @@ export default function CompareScreen({ navigation, route }) {
       setAlternatives(ranked);
       setSelectedIndex(0);
     } catch (e) {
-      setError(e.message || 'Could not load alternative products.');
+      setError(t('cmp_errLoad'));
     } finally {
       setLoading(false);
     }
@@ -103,53 +116,53 @@ export default function CompareScreen({ navigation, route }) {
 
   return (
     <ScrollView style={styles.flex} contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Better Alternatives</Text>
+      <Text style={styles.title}>{t('cmp_title')}</Text>
       <Text style={styles.subtitle}>
-        {productName ? `Real products similar to "${productName}"` : 'Real products in the same category'}
-        {grade ? `, rated ${grade} or better.` : '.'}
+        {productName ? t('cmp_subtitleNamed', { name: productName }) : t('cmp_subtitleGeneric')}
+        {grade ? t('cmp_subtitleRated', { grade }) : t('cmp_subtitleEnd')}
       </Text>
 
       {loading ? (
         <View style={styles.centerBlock}>
           <ActivityIndicator color={COLORS.secondary} size="large" />
-          <Text style={styles.loadingText}>Searching Open Food Facts for real alternatives…</Text>
+          <Text style={styles.loadingText}>{t('result_searching')}</Text>
         </View>
       ) : error ? (
         <View style={styles.centerBlock}>
-          <Text style={styles.errorTitle}>Couldn't load alternatives</Text>
+          <Text style={styles.errorTitle}>{t('cmp_errTitle')}</Text>
           <Text style={styles.errorText}>{error}</Text>
           <TouchableOpacity style={styles.retryButton} onPress={load} accessibilityRole="button">
-            <Text style={styles.retryButtonText}>Try Again</Text>
+            <Text style={styles.retryButtonText}>{t('common_tryAgain')}</Text>
           </TouchableOpacity>
         </View>
       ) : alternatives.length === 0 ? (
         <View style={styles.centerBlock}>
           <Text style={styles.errorTitle}>
-            {rawCount > 0
-              ? 'No safe matches for your profile'
+            {!grade
+              ? t('cmp_noScanTitle')
+              : rawCount > 0
+              ? t('cmp_noSafeTitle')
               : category
-              ? 'No better-rated alternatives found'
-              : 'Not enough information to compare'}
+              ? t('cmp_noRatedTitle')
+              : t('cmp_noInfoTitle')}
           </Text>
           <Text style={styles.errorText}>
-            {rawCount > 0
-              ? `We found ${rawCount} better-rated product${rawCount === 1 ? '' : 's'} in this category, but all of them conflicted with your allergies or diet preference — so none are shown as a genuine match for you.`
+            {!grade
+              ? t('cmp_noScanBody')
+              : rawCount > 0
+              ? t('cmp_noSafeBody', { count: rawCount })
               : category
-              ? "We checked Open Food Facts' database for this category and didn't find a real product with an equal or better Nutri-Score yet."
-              : "This product's name wasn't specific enough to match a category on Open Food Facts. Try scanning a label with a clearer product name visible."}
+              ? t('cmp_noRatedBody')
+              : t('cmp_noInfoBody')}
           </Text>
         </View>
       ) : (
         <>
           <Text style={styles.selectHeading}>
-            {alternatives.length} real product{alternatives.length === 1 ? '' : 's'}
-            {hasProfile ? ' matched to your profile' : ' found'}
+            {t(hasProfile ? 'cmp_foundMatched' : 'cmp_found', { count: alternatives.length })}
           </Text>
           {hasProfile && filteredOutCount > 0 ? (
-            <Text style={styles.filteredNote}>
-              {filteredOutCount} other better-rated product{filteredOutCount === 1 ? ' was' : 's were'} found but
-              excluded — they conflicted with your allergies or diet preference.
-            </Text>
+            <Text style={styles.filteredNote}>{t('cmp_filtered', { count: filteredOutCount })}</Text>
           ) : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.productPicker}>
             {alternatives.map((product, index) => {
@@ -172,7 +185,7 @@ export default function CompareScreen({ navigation, route }) {
                       <Text style={styles.optionName} numberOfLines={2}>{product.name}</Text>
                       <Text style={styles.optionBrand}>{product.brand}</Text>
                       {fit?.score != null ? (
-                        <Text style={styles.optionFit}>{fit.score}/100 fit for you</Text>
+                        <Text style={styles.optionFit}>{t('result_fitForYou', { score: fit.score })}</Text>
                       ) : null}
                     </View>
                     <GradeBadge grade={product.grade} size={36} />
@@ -190,7 +203,7 @@ export default function CompareScreen({ navigation, route }) {
 
               <View style={styles.detailHeader}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.detailLabel}>REAL PRODUCT</Text>
+                  <Text style={styles.detailLabel}>{t('cmp_realProduct')}</Text>
                   <Text style={styles.detailName}>{selected.name}</Text>
                   <Text style={styles.detailBrand}>{selected.brand}{selected.quantity ? ` · ${selected.quantity}` : ''}</Text>
                 </View>
@@ -200,25 +213,25 @@ export default function CompareScreen({ navigation, route }) {
               {selected.personalizedMatch ? (
                 <View style={styles.fitCard}>
                   <View style={styles.fitHeaderRow}>
-                    <Text style={styles.fitTitle}>Why this is a better match for you</Text>
+                    <Text style={styles.fitTitle}>{t('cmp_betterMatchTitle')}</Text>
                     <Text style={styles.fitScore}>{selected.personalizedMatch.score}/100</Text>
                   </View>
                   {(selected.personalizedMatch.positives || []).slice(0, 3).map((reason, i) => (
-                    <Text key={i} style={styles.fitReason}>✓ {reason}</Text>
+                    <Text key={i} style={styles.fitReason}>✓ {t(reason.key, reason.vars)}</Text>
                   ))}
                   {(selected.personalizedMatch.positives || []).length === 0 ? (
-                    <Text style={styles.fitReason}>A real, better-rated product with no detected conflicts for your profile.</Text>
+                    <Text style={styles.fitReason}>{t('cmp_betterMatchDefault')}</Text>
                   ) : null}
                 </View>
               ) : null}
 
               <View style={styles.compSection}>
-                <Text style={styles.compSectionTitle}>Per 100g — your scan vs this product</Text>
-                <ComparisonRow label="Energy" ours={ourStats?.energy_100g} theirs={selected.energy_100g} unit=" kcal" />
-                <ComparisonRow label="Sugars" ours={ourStats?.sugars_100g} theirs={selected.sugars_100g} unit="g" />
-                <ComparisonRow label="Saturated Fat" ours={ourStats?.saturatedFat_100g} theirs={selected.saturatedFat_100g} unit="g" />
-                <ComparisonRow label="Sodium" ours={ourStats?.sodium_100g} theirs={selected.sodium_100g} unit="g" />
-                <ComparisonRow label="Protein" ours={ourStats?.protein_100g} theirs={selected.protein_100g} unit="g" lowerIsBetter={false} />
+                <Text style={styles.compSectionTitle}>{t('cmp_compTitle')}</Text>
+                <ComparisonRow label={t('nutrient_energy')} ours={ourStats?.energy_100g} theirs={selected.energy_100g} unit=" kcal" />
+                <ComparisonRow label={t('nutrient_sugars')} ours={ourStats?.sugars_100g} theirs={selected.sugars_100g} unit="g" />
+                <ComparisonRow label={t('nutrient_saturated_fat')} ours={ourStats?.saturatedFat_100g} theirs={selected.saturatedFat_100g} unit="g" />
+                <ComparisonRow label={t('nutrient_sodium')} ours={ourStats?.sodium_100g} theirs={selected.sodium_100g} unit="g" />
+                <ComparisonRow label={t('nutrient_protein')} ours={ourStats?.protein_100g} theirs={selected.protein_100g} unit="g" lowerIsBetter={false} />
               </View>
 
               {selected.barcode ? (
@@ -227,18 +240,18 @@ export default function CompareScreen({ navigation, route }) {
                   accessibilityRole="link"
                   style={styles.offLink}
                 >
-                  <Text style={styles.offLinkText}>View full details on Open Food Facts ›</Text>
+                  <Text style={styles.offLinkText}>{t('cmp_offLink')}</Text>
                 </TouchableOpacity>
               ) : null}
             </View>
           ) : null}
 
-          <Text style={styles.attribution}>Product data from Open Food Facts, a free & open food database.</Text>
+          <Text style={styles.attribution}>{t('cmp_attribution')}</Text>
         </>
       )}
 
       <TouchableOpacity style={styles.button} onPress={() => navigation.goBack()} accessibilityRole="button">
-        <Text style={styles.buttonText}>Back to Scan Result</Text>
+        <Text style={styles.buttonText}>{t('cmp_backToResult')}</Text>
       </TouchableOpacity>
     </ScrollView>
   );

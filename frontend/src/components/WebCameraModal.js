@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal, Platform } from 'react-native';
 
+import { useI18n } from '../i18n';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 
 /**
@@ -19,6 +20,7 @@ import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../
  * already works correctly there.
  */
 export default function WebCameraModal({ visible, onClose, onCapture }) {
+  const { t } = useI18n();
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const [error, setError] = useState('');
@@ -34,7 +36,7 @@ export default function WebCameraModal({ visible, onClose, onCapture }) {
     async function startCamera() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
-          setError('Your browser does not support camera access. Try "From Gallery" instead, or use a modern browser like Chrome or Edge.');
+          setError(t('cam_errUnsupported'));
           return;
         }
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -52,11 +54,11 @@ export default function WebCameraModal({ visible, onClose, onCapture }) {
         }
       } catch (e) {
         if (e?.name === 'NotAllowedError') {
-          setError('Camera permission was denied. Allow camera access in your browser\'s address-bar settings and try again.');
+          setError(t('cam_errDenied'));
         } else if (e?.name === 'NotFoundError') {
-          setError('No camera was found on this device.');
+          setError(t('cam_errNotFound'));
         } else {
-          setError(e?.message || 'Could not access the camera.');
+          setError(t('cam_errGeneric'));
         }
       }
     }
@@ -108,7 +110,7 @@ export default function WebCameraModal({ visible, onClose, onCapture }) {
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.card}>
-          <Text style={styles.title}>Position the label in frame</Text>
+          <Text style={styles.title}>{t('cam_title')}</Text>
 
           {error ? (
             <View style={styles.errorBox}>
@@ -129,7 +131,7 @@ export default function WebCameraModal({ visible, onClose, onCapture }) {
 
           <View style={styles.actions}>
             <TouchableOpacity style={styles.cancelButton} onPress={onClose} accessibilityRole="button">
-              <Text style={styles.cancelButtonText}>Cancel</Text>
+              <Text style={styles.cancelButtonText}>{t('common_cancel')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.captureButton, !ready && styles.captureButtonDisabled]}
@@ -137,7 +139,7 @@ export default function WebCameraModal({ visible, onClose, onCapture }) {
               disabled={!ready}
               accessibilityRole="button"
             >
-              <Text style={styles.captureButtonText}>Capture</Text>
+              <Text style={styles.captureButtonText}>{t('cam_capture')}</Text>
             </TouchableOpacity>
           </View>
         </View>

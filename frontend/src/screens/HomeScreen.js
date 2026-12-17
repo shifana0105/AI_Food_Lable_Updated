@@ -4,9 +4,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
 import { getProfile, getPreferences, getScanHistory } from '../services/api';
+import { useI18n } from '../i18n';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS, VIBRANT } from '../constants/theme';
 
 export default function HomeScreen({ navigation }) {
+  const { t } = useI18n();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -53,18 +55,18 @@ export default function HomeScreen({ navigation }) {
   const firstName = user?.name ? (user.name.split(' ')[0] || 'there') : 'there';
 
   const profileStat = profile?.age != null
-    ? `Age ${profile.age}${profile.bmi != null ? ` · BMI ${profile.bmi}` : ''}${(profile.diseases?.length) ? ` · ${profile.diseases.length} condition${profile.diseases.length === 1 ? '' : 's'} tracked` : ''}`
-    : 'Set up your baseline';
+    ? `${t('home_statAge', { age: profile.age })}${profile.bmi != null ? ` · ${t('home_statBmi', { bmi: profile.bmi })}` : ''}${(profile.diseases?.length) ? ` · ${t('home_statConditions', { count: profile.diseases.length })}` : ''}`
+    : t('home_setBaseline');
 
   const prefsStat = preferences
-    ? `${preferences.favouriteFoods?.length || 0} favorites · ${preferences.dislikedFoods?.length || 0} avoided${scanCount != null ? ` · ${scanCount} scan${scanCount === 1 ? '' : 's'}` : ''}`
-    : 'Set your food preferences';
+    ? `${t('home_prefsStat', { fav: preferences.favouriteFoods?.length || 0, avoid: preferences.dislikedFoods?.length || 0 })}${scanCount != null ? ` · ${t('home_prefsScans', { count: scanCount })}` : ''}`
+    : t('home_setPrefs');
 
   const navItems = [
     {
       key: 'profile',
-      title: 'Health Profile',
-      subtitle: 'Age, BMI, goals, allergies and conditions',
+      title: t('home_profileTitle'),
+      subtitle: t('home_profileSubtitle'),
       stat: profileStat,
       accent: VIBRANT.coral,
       accentBg: VIBRANT.coralLight,
@@ -73,8 +75,8 @@ export default function HomeScreen({ navigation }) {
     },
     {
       key: 'preferences',
-      title: 'Food Preferences',
-      subtitle: 'Favourites, dislikes and scan history',
+      title: t('home_prefsTitle'),
+      subtitle: t('home_prefsSubtitle'),
       stat: prefsStat,
       accent: VIBRANT.teal,
       accentBg: VIBRANT.tealLight,
@@ -83,8 +85,8 @@ export default function HomeScreen({ navigation }) {
     },
     {
       key: 'plan',
-      title: 'Diet Plan & Check-ins',
-      subtitle: 'Daily meal plan, points and streaks',
+      title: t('home_planTitle'),
+      subtitle: t('home_planSubtitle'),
       stat: null,
       accent: VIBRANT.sage,
       accentBg: VIBRANT.sageLight,
@@ -98,21 +100,21 @@ export default function HomeScreen({ navigation }) {
       <View style={[styles.greetingBanner, { paddingTop: insets.top + SPACING.md }]}>
         <View style={styles.greetingRow}>
           <View>
-            <Text style={styles.greeting}>Hi, {firstName}</Text>
-            <Text style={styles.greetingSub}>What are you eating today?</Text>
+            <Text style={styles.greeting}>{t('home_greeting', { name: firstName })}</Text>
+            <Text style={styles.greetingSub}>{t('home_question')}</Text>
           </View>
           <TouchableOpacity
             style={styles.chatButton}
             onPress={() => navigation.navigate('Chat')}
             accessibilityRole="button"
           >
-            <Text style={styles.chatButtonText}>Chat</Text>
+            <Text style={styles.chatButtonText}>{t('nav_chat')}</Text>
           </TouchableOpacity>
         </View>
         {scanCount != null && scanCount > 0 ? (
           <View style={styles.streakRow}>
             <View style={[styles.streakDot, { backgroundColor: VIBRANT.gold }]} />
-            <Text style={styles.streakText}>{scanCount} label{scanCount === 1 ? '' : 's'} scanned so far</Text>
+            <Text style={styles.streakText}>{t('home_scans', { count: scanCount })}</Text>
           </View>
         ) : null}
       </View>
@@ -133,8 +135,8 @@ export default function HomeScreen({ navigation }) {
                 resizeMode="cover"
               />
               <View style={styles.heroBadge}>
-                <Text style={styles.heroBadgeLabel}>YOUR PLATE, DECODED</Text>
-                <Text style={styles.heroBadgeValue}>Scan for a health score</Text>
+                <Text style={styles.heroBadgeLabel}>{t('home_heroKicker')}</Text>
+                <Text style={styles.heroBadgeValue}>{t('home_heroValue')}</Text>
               </View>
             </View>
 
@@ -144,14 +146,12 @@ export default function HomeScreen({ navigation }) {
               accessibilityRole="button"
             >
               <View style={styles.scanIconCircle}>
-                <Text style={styles.scanIconText}>Scan</Text>
+                <Text style={styles.scanIconText}>{t('nav_scan')}</Text>
               </View>
-              <Text style={styles.scanTitle}>Scan a Food Label</Text>
-              <Text style={styles.scanSubtitle}>
-                Capture or upload a label photo and get a personalized health score
-              </Text>
+              <Text style={styles.scanTitle}>{t('home_scanTitle')}</Text>
+              <Text style={styles.scanSubtitle}>{t('home_scanSubtitle')}</Text>
               <View style={styles.scanButton}>
-                <Text style={styles.scanButtonText}>Start Scanning</Text>
+                <Text style={styles.scanButtonText}>{t('home_startScanning')}</Text>
               </View>
             </TouchableOpacity>
           </View>
@@ -161,11 +161,11 @@ export default function HomeScreen({ navigation }) {
             <View style={styles.infoRow}>
               <View style={[styles.infoCard, { borderTopColor: VIBRANT.plum, borderTopWidth: 3 }]}>
                 <Text style={[styles.infoValue, { color: VIBRANT.plum }]}>PaddleOCR</Text>
-                <Text style={styles.infoLabel}>Reads ingredients and nutrition facts automatically</Text>
+                <Text style={styles.infoLabel}>{t('home_ocrLabel')}</Text>
               </View>
               <View style={[styles.infoCard, { borderTopColor: VIBRANT.gold, borderTopWidth: 3 }]}>
-                <Text style={[styles.infoValue, { color: VIBRANT.goldDark }]}>For You</Text>
-                <Text style={styles.infoLabel}>Advice based on your health profile and goals</Text>
+                <Text style={[styles.infoValue, { color: VIBRANT.goldDark }]}>{t('home_forYou')}</Text>
+                <Text style={styles.infoLabel}>{t('home_forYouLabel')}</Text>
               </View>
             </View>
 

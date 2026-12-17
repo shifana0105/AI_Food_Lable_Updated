@@ -4,12 +4,26 @@ Converts parsed nutrition values into ML model features, and provides
 config-driven unit normalization/base conversion helpers backed by
 ``config/unit_conversion.json`` (used by ServingConverter and the
 micronutrient pipeline).
+
+Conversion rules
+----------------
+* The label's declared basis is read from ``parsed_label.serving.type``.
+* A label already declared per 100 g / 100 ml is only unit-normalised,
+  never scaled again (no double conversion).
+* A per-serving / per-container label is scaled to per 100 g / 100 ml
+  using the serving size once: ``value * 100 / serving_size``.
+* When the label is declared per serving but the serving size (or its
+  usable mass/volume unit) is missing, the per-100 values are returned
+  as ``None`` instead of passing the unscaled per-serving numbers off
+  as per-100 numbers. Scoring then reports "not enough data" instead
+  of a wrong per-100 score.
+* Missing nutrient values stay ``None``; they are never turned into 0.
 """
 
 import json
 from copy import deepcopy
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 from app.core.config import settings
 from app.core.logger import get_logger
@@ -17,6 +31,9 @@ from app.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DEFAULT_CONFIG_PATH = settings.CONFIG_FOLDER / "unit_conversion.json"
+
+_GRAM_UNITS = frozenset({"g", "kg", "mg"})
+_VOLUME_UNITS = frozenset({"ml", "l"})
 
 
 class UnitConverter:
@@ -34,11 +51,7 @@ class UnitConverter:
         "fiber": "fiber_100g",
         "protein": "proteins_100g",
         "sodium": "sodium_100g",
-        # BUG-02 fix: trans fat was parsed but never reached the engine
-        # because this key was absent from the mapping.
         "trans_fat": "trans-fat_100g",
-        # BUG-03 fix: added sugar was parsed but never reached the engine
-        # because this key was absent from the mapping.
         "added_sugar": "added_sugars_100g",
     }
 
@@ -103,12 +116,7 @@ class UnitConverter:
     # ----------------------------------------------------------
 
     def to_base(self, value, unit) -> Optional[Tuple[float, str]]:
-        """Convert a value to its category base unit.
-
-        Returns:
-            ``(base_value, base_unit)`` or ``None`` when the unit
-            is unknown.
-        """
+        """Convert a value to its category base unit."""
 
         canonical = self.normalize_unit(unit)
 
@@ -121,23 +129,81 @@ class UnitConverter:
 
     # ----------------------------------------------------------
 
+    def resolve_basis(self, parsed_label: dict) -> Dict:
+        """Describe the label's basis and the per-100 target basis.
+
+        Returns:
+            {
+              "declared": "per_serving" | "per_container" | "per_100g"
+                          | "per_100ml",
+              "serving_size": number | None,
+              "serving_unit": str | None,
+              "per100_basis": "per_100g" | "per_100ml" | None,
+              "converted": bool,          # true when scaled from a serving
+              "scalable": bool,           # cannot scale when False
+              "conversion_factor": number | None,
+            }
+        """
+        serving = parsed_label.get("serving") or {}
+        declared = serving.get("type") or "per_serving"
+        serving_size = serving.get("size")
+        serving_unit = serving.get("unit")
+
+        if declared in ("per_100g", "per_100ml"):
+            return {
+                "declared": declared,
+                "serving_size": serving_size,
+                "serving_unit": serving_unit,
+                "per100_basis": declared,
+                "converted": False,
+                "scalable": True,
+                "conversion_factor": 1.0,
+            }
+
+        unit = str(serving_unit or "").strip().lower()
+        valid_size = (
+            isinstance(serving_size, (int, float)) and serving_size > 0
+        )
+
+        if declared in ("per_serving", "per_container") and valid_size:
+            if unit in _VOLUME_UNITS:
+                basis = "per_100ml"
+            elif unit in _GRAM_UNITS:
+                basis = "per_100g"
+            else:
+                # Unknown serving unit: do not guess grams vs ml.
+                basis = None
+        else:
+            basis = None
+
+        factor = (100.0 / float(serving_size)) if basis else None
+
+        return {
+            "declared": declared,
+            "serving_size": serving_size,
+            "serving_unit": serving_unit,
+            "per100_basis": basis,
+            "converted": basis is not None and declared != "per_100g",
+            "scalable": basis is not None,
+            "conversion_factor": round(factor, 6) if factor else None,
+        }
+
+    # ----------------------------------------------------------
+
     def convert(self, parsed_result):
 
         parsed = deepcopy(parsed_result)
 
-        serving = parsed["serving"]
-        nutrition = parsed["nutrition"]
+        serving = parsed.get("serving") or {}
+        nutrition = parsed.get("nutrition") or {}
 
-        serving_size = serving.get("size")
-        serving_type = serving.get("type")
+        basis_info = self.resolve_basis(parsed)
 
         features = {}
 
         for nutrient, feature_name in self.FEATURE_MAPPING.items():
 
-            # -----------------------------
-            # Nutrient not detected
-            # -----------------------------
+            # Nutrient not detected -> None (never 0).
             if nutrient not in nutrition:
                 features[feature_name] = None
                 continue
@@ -148,9 +214,10 @@ class UnitConverter:
             converted = self.convert_single_value(
                 value=value,
                 unit=unit,
-                serving_size=serving_size,
-                serving_type=serving_type,
-                nutrient=nutrient
+                serving_size=basis_info["serving_size"],
+                serving_type=basis_info["declared"],
+                nutrient=nutrient,
+                basis_info=basis_info,
             )
 
             features[feature_name] = converted
@@ -163,18 +230,22 @@ class UnitConverter:
         unit,
         serving_size,
         serving_type,
-        nutrient
+        nutrient,
+        basis_info: Optional[Dict] = None,
     ):
 
         if value is None:
             return None
 
-        value = float(value)
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return None
 
         if unit is None:
             unit = "g"
 
-        unit = unit.lower()
+        unit = str(unit).strip().lower()
 
         # mcg -> g
         if unit == "mcg":
@@ -188,23 +259,51 @@ class UnitConverter:
         if nutrient == "energy" and unit == "kj":
             value /= 4.184
 
-        # Already per 100g or 100ml
+        if basis_info is None:
+            basis_info = {
+                "declared": serving_type or "per_serving",
+                "serving_size": serving_size,
+                "serving_unit": None,
+                "per100_basis": (
+                    serving_type
+                    if serving_type in ("per_100g", "per_100ml")
+                    else None
+                ),
+            }
+            # Recompute scalability for legacy direct callers.
+            if basis_info["declared"] in ("per_serving", "per_container"):
+                if isinstance(serving_size, (int, float)) and serving_size > 0:
+                    basis_info["per100_basis"] = "per_100g"
+
+        # Already per 100g / 100ml: never scale again.
         if serving_type in ("per_100g", "per_100ml"):
             return round(value, 2)
 
-        # Missing serving size
-        if serving_size is None:
-            return round(value, 2)
-
-        # Per serving -> per 100g/ml
+        # Per serving / per container: scale once when possible.
         if serving_type in ("per_serving", "per_container"):
+            if basis_info.get("per100_basis") is None:
+                logger.warning(
+                    "UnitConverter: declared basis '%s' has no usable serving "
+                    "size for nutrient '%s'; per-100 value left as None.",
+                    serving_type,
+                    nutrient,
+                )
+                return None
 
-            if serving_size <= 0:
-                return round(value, 2)
+            size = basis_info.get("serving_size")
+            if not size or float(size) <= 0:
+                return None
 
-            value = (value / serving_size) * 100
+            return round((value / float(size)) * 100, 2)
 
-        return round(value, 2)
+        # Unknown basis: never assume the raw number is per-100g.
+        logger.warning(
+            "UnitConverter: unknown serving basis '%s' for nutrient '%s'; "
+            "per-100 value left as None.",
+            serving_type,
+            nutrient,
+        )
+        return None
 
     def convert_all(self, parsed_result):
         return self.convert(parsed_result)

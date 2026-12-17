@@ -146,6 +146,23 @@ class ParsedLabel(BaseModel):
 
     allergens: List[str] = Field(default_factory=list)
 
+    allergen_info: dict | None = Field(
+        default=None,
+        description="Structured allergen assessment with declaration / "
+        "ingredient / may-contain / insufficient-information states.",
+    )
+
+    nutrition_basis: dict | None = Field(
+        default=None,
+        description="Declared serving basis and per-100 conversion details.",
+    )
+
+    label_standard: str | None = Field(
+        default=None,
+        description="Daily Value / reference standard detected on the label "
+        "(FDA, EU, or unknown).",
+    )
+
 
 class PredictionResult(BaseModel):
     """ML prediction — a Random Forest / CatBoost fallback grade, used

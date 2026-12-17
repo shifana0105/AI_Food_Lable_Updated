@@ -16,6 +16,8 @@ opencv-python-headless==4.10.0.84
 numpy==1.26.4
 
 Pillow==10.4.0
+# Registers the AVIF plugin imported by app/api/v1/upload.py.
+pillow-avif-plugin==1.6.0
 
 # --- Trained health-score models (Random Forest + CatBoost) ---
 # joblib.load() deserializes the RF .pkl; scikit-learn must be

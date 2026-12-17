@@ -26,9 +26,21 @@ _NUM = r'([0-9]+(?:[.,][0-9]+)?)'
 # "Sodium approx 170 mg" and "Sugars less than 1 g" still match the
 # nutrient-specific patterns (and keep their canonical label).
 _SEP = (
-    r'\s*[:\-]?\s*'
+    r'\s*[:/\-]?\s*'
     r'(?:(?:<|≤|less\s+than|lower\s+than|>|≥|greater\s+than|more\s+than|'
     r'~|≈|approx\.?|approximately|about|max(?:imum)?|up\s*to)\s*)?'
+)
+
+# Optional " / OtherLanguage" suffix on bilingual labels (e.g.
+# "Energy/Evepyeia 492 kcal", "Fat/Artapo 24 g", "Sugars/ano 49 g").
+_BILINGUAL = r'(?:\s*/\s*[A-Za-z\u00C0-\u024F]+)?'
+
+# Lines that actually carry an energy label (used to guard kcal/kJ
+# value scanning so a bare table value like "1962 kJ" or a non-energy
+# row with kJ does not become the energy entry).
+_ENERGY_LABEL_RE = re.compile(
+    r'Energie|Énergie|Energy|Energ[vy]|Calories|Calorles|Calorie|Cal\.?',
+    re.I,
 )
 
 
@@ -80,9 +92,14 @@ class GenericNutritionParser:
         self.patterns = [
 
             # ── Energy / Calories ───────────────────────────────────────
+            # Allows OCR table artifacts between label and number
+            # (e.g. "Calories Calories fromFat 100") and French Energie.
             ('energy', re.compile(
-                rf'(?:Energy|Energ[vy]|Calories|Calorles|Calorie|Cal\.?)'
-                rf'{_SEP}{_NUM}\s*(kcal|kj)?',
+                rf'(?:Energie|Énergie|Energy|Energ[vy]|Calories|Calorles|'
+                rf'Calorie|Cal\.?)'
+                rf'{_BILINGUAL}'
+                rf'[^\d%]{{0,25}}?'
+                rf'{_NUM}\s*(kcal|kj)?',
                 re.I,
             ), 'kcal'),
 
@@ -120,19 +137,23 @@ class GenericNutritionParser:
             # ── Saturated Fat ───────────────────────────────────────────
             ('saturated_fat', re.compile(
                 rf'(?:Saturated\s*Fat|SaturatedFat|Saturates|'
-                rf'of\s*which\s*saturates){_SEP}{_NUM}\s*(g|mg)?',
+                rf'of\s*which\s*saturates|'
+                rf'dont\s*satur[ée]e?s?|satur[ée]e?s?|'
+                rf'acides?\s*gras\s*satur[ée]e?s?)'
+                rf'{_BILINGUAL}{_SEP}{_NUM}\s*(g|mg)?',
                 re.I,
             ), 'g'),
 
             # ── Trans Fat ───────────────────────────────────────────────
             ('trans_fat', re.compile(
-                rf'(?:Trans\s*Fat|TransFat){_SEP}{_NUM}\s*(g|mg)?',
+                rf'(?:Trans\s*Fat|TransFat)'
+                rf'{_BILINGUAL}{_SEP}{_NUM}\s*(g|mg)?',
                 re.I,
             ), 'g'),
 
             # ── Cholesterol ─────────────────────────────────────────────
             ('cholesterol', re.compile(
-                rf'Cholest[a-z]*{_SEP}{_NUM}\s*(mg|g)?',
+                rf'Cholest[a-z]*{_BILINGUAL}{_SEP}{_NUM}\s*(mg|g)?',
                 re.I,
             ), 'mg'),
 
@@ -154,44 +175,51 @@ class GenericNutritionParser:
             # run first and are unaffected by this change.
             ('fat', re.compile(
                 rf'(?<!Saturated\s)(?<!Saturated)(?<!Trans\s)(?<!Trans)'
-                rf'(?:Total\s*Fats?|TotalFat|(?<!\w)Fats?(?!\s*[Aa]cid))'
-                rf'{_SEP}{_NUM}\s*(g|mg)?',
+                rf'(?:Total\s*Fats?|TotalFat|(?<!\w)Fats?(?!\s*[Aa]cid)|'
+                rf'(?:Mati[eè]res?|atieres?)\s*(?:grasses?|qrasses?)|'
+                rf'Graisses?)'
+                rf'{_BILINGUAL}{_SEP}{_NUM}\s*(g|mg)?',
                 re.I,
             ), 'g'),
 
             # ── Carbohydrates ───────────────────────────────────────────
             ('carbohydrates', re.compile(
                 rf'(?:Total\s*Carbohydrates?|TotalCarbohydrates?|'
-                rf'Carbohydrates?|Carbohydrales?|Carbs?)'
-                rf'{_SEP}{_NUM}\s*(g|mg)?',
+                rf'Carbohydrates?|Carbohydrales?|Carbs?|Glucides?|'
+                rf'[Gg]?lucides?|[Uu]cides?)'
+                rf'{_BILINGUAL}{_SEP}{_NUM}\s*(g|mg)?',
                 re.I,
             ), 'g'),
 
             # ── Sugars (never "Added Sugars") ───────────────────────────
             ('sugars', re.compile(
                 rf'(?<!Added\s)(?<!added\s)'
-                rf'(?:Total\s*Sugars?|TotalSugars?|Sugars?)'
-                rf'{_SEP}{_NUM}\s*(g|mg)?',
+                rf'(?:Total\s*Sugars?|TotalSugars?|Sugars?|'
+                rf'dont\s*sucres?[a-z]?|sucres?)'
+                rf'{_BILINGUAL}{_SEP}{_NUM}\s*(g|mg)?',
                 re.I,
             ), 'g'),
 
             # ── Dietary Fibre ───────────────────────────────────────────
             ('fiber', re.compile(
                 rf'(?:Dietary\s*Fib(?:er|re)|DietaryFib(?:er|re)|'
-                rf'Fib(?:er|re)|Roughage)'
-                rf'{_SEP}{_NUM}\s*(g|mg)?',
+                rf'Fib(?:er|re)|Roughage|'
+                rf'(?:Fibres?|[A-Za-z]?ores?)\s*alimentaires?|Fibres?)'
+                rf'{_BILINGUAL}{_SEP}{_NUM}\s*(g|mg)?',
                 re.I,
             ), 'g'),
 
             # ── Sodium ──────────────────────────────────────────────────
             ('sodium', re.compile(
-                rf'(?:Sodium|Sodlum|S0dium){_SEP}{_NUM}\s*(mg|g)?',
+                rf'(?:Sodium|Sodlum|S0dium)'
+                rf'{_BILINGUAL}{_SEP}{_NUM}\s*(mg|g)?',
                 re.I,
             ), 'mg'),
 
             # ── Salt ────────────────────────────────────────────────────
             ('salt', re.compile(
-                rf'(?:Salt|Sa1t){_SEP}{_NUM}\s*(g|mg)',
+                rf'(?:Salt|Sa1t|Sel)'
+                rf'{_BILINGUAL}{_SEP}{_NUM}\s*(g|mg)',
                 re.I,
             ), 'g'),
 
@@ -200,9 +228,9 @@ class GenericNutritionParser:
             # and labels with a parenthetical note like "Protein (N×6.25)".
             ('protein', re.compile(
                 rf'(?:(?:Total|Plant|Whey|Casein|Soy|Milk)\s+)?'
-                rf'(?:Proteins?|Proteln|Prote1n|Pr0tein|Prot\.?)'
+                rf'(?:Proteins?|Prot[ée]ines?|Proteln|Prote1n|Pr0tein|Prot\.?)'
                 rf'(?:\s*\([^){{0,40}}]*\))?'      # optional "(N×6.25)" etc.
-                rf'{_SEP}{_NUM}\s*(g|mg)?',
+                rf'{_BILINGUAL}{_SEP}{_NUM}\s*(g|mg)?',
                 re.I,
             ), 'g'),
         ]
@@ -232,13 +260,52 @@ class GenericNutritionParser:
             if label in matched_labels:
                 continue
 
+            # Energy: when a line prints both kJ and kcal, prefer kcal so
+            # "2350 kJ / 566 kca" returns 566 kcal, not 2350 kJ. OCR may
+            # drop the final 'l' (kca), so accept kcal? as well.
+            if label == 'energy' and _ENERGY_LABEL_RE.search(line):
+                m = re.search(
+                    r'(\d+(?:[.,]\d+)?)\s*kcal?\b', line, re.I
+                )
+                if m is None:
+                    m = re.search(
+                        r'(\d+(?:[.,]\d+)?)\s*kj\b', line, re.I
+                    )
+                if m is not None:
+                    unit = 'kj' if m.group(0).lower().endswith('kj') else 'kcal'
+                    nutrients.append({
+                        'label': label,
+                        'value': _to_float(m.group(1)),
+                        'unit': unit,
+                        'comparison': _comparison_before(line, m.start(1)),
+                    })
+                    matched_labels.add(label)
+                    continue
+
             m = pattern.search(line)
             if not m:
                 continue
 
             value = _to_float(m.group(1))
-            unit = m.group(2) if m.lastindex and m.lastindex >= 2 else None
-            unit = (unit or default_unit).lower()
+            explicit_unit = m.group(2) if m.lastindex and m.lastindex >= 2 else None
+            unit = explicit_unit or default_unit
+            unit = unit.lower()
+            if unit == 'kca':
+                unit = 'kcal'
+            # A unitless mass over 100 g is an OCR-corrupted cell (for
+            # example "ucides 669" from "Glucides 69 g"), not a real
+            # per-100 g amount.  Do not silently turn it into 669 g.
+            if (
+                explicit_unit is None
+                and label not in ('energy', 'sodium')
+                and unit in ('g', 'mg')
+                and value > 100
+            ):
+                logger.debug(
+                    'Skipping implausible unitless value on line %r: %s %s',
+                    line, value, unit,
+                )
+                continue
             comparison = _comparison_before(line, m.start(1))
 
             nutrients.append({

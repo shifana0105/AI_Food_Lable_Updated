@@ -7,7 +7,7 @@
  * The primary login path is the Express backend, which uses bcrypt; this
  * salted, iterated hash is only for the local, offline copy.
  *
- * Tested against Node's crypto module (`sha256` of "abc" etc.).
+ * Checked against Node's crypto module, including non-ASCII text.
  */
 
 const K = [
@@ -25,14 +25,28 @@ function rotr(x, n) {
   return (x >>> n) | (x << (32 - n));
 }
 
+// Encodes text to UTF-8 bytes by code point, so non-Latin passwords
+// (Tamil, Hindi, ...) hash the same way Node's crypto does.
 function utf8Bytes(str) {
-  const encoded = unescape(encodeURIComponent(String(str)));
   const bytes = [];
-  for (let i = 0; i < encoded.length; i += 1) bytes.push(encoded.charCodeAt(i) & 0xff);
+  for (const ch of String(str)) {
+    const cp = ch.codePointAt(0);
+    if (cp < 0x80) bytes.push(cp);
+    else if (cp < 0x800) bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+    else if (cp < 0x10000)
+      bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+    else
+      bytes.push(
+        0xf0 | (cp >> 18),
+        0x80 | ((cp >> 12) & 0x3f),
+        0x80 | ((cp >> 6) & 0x3f),
+        0x80 | (cp & 0x3f)
+      );
+  }
   return bytes;
 }
 
-export function sha256(input) {
+function sha256(input) {
   const bytes = utf8Bytes(input);
   const bitLength = bytes.length * 8;
 

@@ -66,6 +66,11 @@ class NutritionPipeline:
         )
 
         # Step 2
+        # Record the detected basis (declared + per-100 target). Values that
+        # cannot be converted safely stay None.
+        parsed_label["nutrition_basis"] = self.converter.resolve_basis(
+            parsed_label
+        )
         converted_features = self.converter.convert_all(
             parsed_label
         )
@@ -105,7 +110,10 @@ class NutritionPipeline:
 
             "parsed_label": parsed_label,
 
-            "ml_features": validated_features,
+            # Raw converted per-100g features: None means "not detected",
+            # never a fabricated 0. The validator's zero-filled copy is
+            # only for the ML fallback, not for display or scoring.
+            "ml_features": converted_features,
 
             "analysis": analysis.to_dict(),
 
@@ -122,6 +130,9 @@ class NutritionPipeline:
         """
 
         # Step 1
+        parsed_label["nutrition_basis"] = self.converter.resolve_basis(
+            parsed_label
+        )
         converted_features = self.converter.convert_all(
             parsed_label
         )
@@ -145,7 +156,7 @@ class NutritionPipeline:
 
             "parsed_label": parsed_label,
 
-            "ml_features": validated_features,
+            "ml_features": converted_features,
 
             "analysis": analysis.to_dict(),
 

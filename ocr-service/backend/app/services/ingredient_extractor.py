@@ -27,9 +27,10 @@ from app.core.logger import get_logger
 
 logger = get_logger(__name__)
 
-# "Ingredients:\" header, tolerant of common OCR confusions.
+# "Ingredients:" header, tolerant of common OCR confusions
+# (Ingredlents, 1ngredients, Ingredianls, ...).
 _HEADER_RE = re.compile(
-    r"\b(?:ingredients?|ingred[il1]ents?|lngredients?|1ngredients?)\b\s*[:\-]?",
+    r"\b(?:ingred\w{0,8}|lngred\w{0,8}|1ngred\w{0,8})\b\s*[:\-]?",
     re.I,
 )
 
@@ -42,8 +43,18 @@ _TERMINATOR_RE = re.compile(
     r"store\b|storage|keep\s+in|best\s+before|use\s+by|expiry|exp\.|"
     r"net\s+(?:wt|weight|quantity)|batch|mrp|customer\s+care|"
     r"directions|how\s+to|preparation|method|"
-    r"manufacturer|marketed\s+by"
+    r"manufacturer|marketed\s+by|"
+    r"percent\s+dai?ly\s+value|dai?ly\s+values?\s+are\s+based|"
+    r"calories\s+per\s+gram"
     r")",
+    re.I,
+)
+
+# Text that ends the ingredient list even when OCR merged it onto the
+# same line (e.g. "...and salt Percent Daily Values are based on...").
+_INLINE_TERMINATOR_RE = re.compile(
+    r"\b(?:percent\s+dai?ly\s+values?|dai?ly\s+values?\s+are\s+based|"
+    r"calories\s+per\s+gram)\b",
     re.I,
 )
 
@@ -144,6 +155,15 @@ class IngredientExtractor:
         if not collected:
             return ""
 
+        # Trim a merged-on-the-same-line footnote terminator.
+        merged = "\n".join(collected)
+        inline_end = _INLINE_TERMINATOR_RE.search(merged)
+        if inline_end:
+            merged = merged[:inline_end.start()]
+            collected = [s.strip() for s in merged.split("\n") if s.strip()]
+            if not collected:
+                return ""
+
         # Join lines, adding ", " between items that don't already
         # end with a comma or semicolon.  This handles the case where
         # each ingredient appears on its own line without a trailing
@@ -199,6 +219,9 @@ class IngredientExtractor:
         token = token.strip()
         token = token.rstrip(".")
         token = re.sub(r"\s+", " ", token).strip()
+        # OCR sometimes glues the conjunction to the next ingredient:
+        # "andSalt" -> "Salt".
+        token = re.sub(r"^and(?=[A-Z][a-z]{3,}$)", "", token)
 
         if len(token) < 2:
             return ""

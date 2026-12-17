@@ -3,15 +3,17 @@ import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, useWindowD
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { getProfile, findAlternatives } from '../services/api';
-import { computePersonalizedMatch, personalizeAlternative, hasDietConflict, FACTOR_CATEGORY_LABELS } from '../utils/personalization';
+import { computePersonalizedMatch, personalizeAlternative, hasDietConflict, FACTOR_CATEGORY_KEYS, MATCH_LEVEL_KEYS } from '../utils/personalization';
+import { nutrientLabelKey, warningToMessage } from '../i18n/analysis';
 import { classifyNovaGroup, classifyIngredient } from '../utils/novaClassifier';
-import { percentDV, dvTier } from '../utils/dailyValues';
+import { percentDV, dvTier, resolveDailyValueStandard } from '../utils/dailyValues';
+import { buildAllergenStatus } from '../utils/allergenMatch';
 import {
   formatNutritionValue,
+  comparisonMarker,
   perServingToPer100,
   roundNutrition,
-  servingSizeInGrams,
-  isAlreadyPer100,
+  resolveNutritionBasis,
 } from '../utils/nutritionBasis';
 import { useI18n } from '../i18n';
 import ProductChat from '../components/ProductChat';
@@ -79,11 +81,36 @@ const DV_TIER_COLORS = {
   high: STATUS.high,
 };
 
-const DV_ROWS = [
-  { key: 'fiber', labelKey: 'nutrient_dietary_fibre', unit: 'g', featureKey: 'fiber_100g', goodWhenHigh: true },
-  { key: 'sodium', labelKey: 'nutrient_sodium', unit: 'mg', featureKey: 'sodium_100g', toMg: true },
-  { key: 'addedSugar', labelKey: 'nutrient_free_sugars', unit: 'g', featureKey: 'sugars_100g' },
-  { key: 'saturatedFat', labelKey: 'nutrient_saturated_fat', unit: 'g', featureKey: 'saturated-fat_100g' },
+// %DV rows read the values in the label's own declared basis, so the
+// quantity shown and the %DV always refer to the same serving basis.
+// A missing nutrient is skipped (never rendered as 0% DV).
+//
+// Total sugars are NOT shown as added/free sugars: added sugars use the
+// added_sugar entry (FDA DV 50 g), while the EU standard applies its RI
+// to total sugars (90 g).
+const DV_ROWS_FDA = [
+  { key: 'fiber', labelKey: 'nutrient_dietary_fibre', nutritionKey: 'fiber', unit: 'g', refKey: 'fiber', goodWhenHigh: true },
+  { key: 'sodium', labelKey: 'nutrient_sodium', nutritionKey: 'sodium', unit: 'mg', refKey: 'sodium', toMg: true },
+  { key: 'addedSugar', labelKey: 'nutrient_added_sugar', nutritionKey: 'added_sugar', unit: 'g', refKey: 'addedSugar' },
+  { key: 'saturatedFat', labelKey: 'nutrient_saturated_fat', nutritionKey: 'saturated_fat', unit: 'g', refKey: 'saturatedFat' },
+];
+
+const DV_ROWS_EU = [
+  { key: 'totalSugars', labelKey: 'nutrient_sugars', nutritionKey: 'sugars', unit: 'g', refKey: 'totalSugars' },
+  { key: 'saturatedFat', labelKey: 'nutrient_saturated_fat', nutritionKey: 'saturated_fat', unit: 'g', refKey: 'saturatedFat' },
+];
+
+// FSSAI lists the adult reference values fixed in the 2020 labelling
+// regulations (energy, fat, saturated fat, trans fat, added sugar, sodium).
+// Protein, carbohydrate and total sugars use ICMR-NIN RDA values that vary
+// by age, sex and activity, so they are intentionally not given a fixed %RDA.
+const DV_ROWS_FSSAI = [
+  { key: 'energy', labelKey: 'nutrient_energy', nutritionKey: 'energy', unit: 'kcal', refKey: 'energy' },
+  { key: 'fat', labelKey: 'nutrient_fat', nutritionKey: 'fat', unit: 'g', refKey: 'fat' },
+  { key: 'saturatedFat', labelKey: 'nutrient_saturated_fat', nutritionKey: 'saturated_fat', unit: 'g', refKey: 'saturatedFat' },
+  { key: 'transFat', labelKey: 'nutrient_trans_fat', nutritionKey: 'trans_fat', unit: 'g', refKey: 'transFat' },
+  { key: 'addedSugar', labelKey: 'nutrient_added_sugar', nutritionKey: 'added_sugar', unit: 'g', refKey: 'addedSugar' },
+  { key: 'sodium', labelKey: 'nutrient_sodium', nutritionKey: 'sodium', unit: 'mg', refKey: 'sodium', toMg: true },
 ];
 
 // Quick Facts strip config: status is derived from the validated,
@@ -113,49 +140,65 @@ const QUICK_FACTS = [
   },
 ];
 
-function generalVerdict(score) {
-  if (score == null) return "We couldn't fully evaluate this label. Try a clearer photo.";
-  if (score >= 80) return 'Excellent nutritional profile.';
-  if (score >= 65) return 'Good choice — fits well into a balanced diet.';
-  if (score >= 50) return 'Moderately healthy. Best enjoyed in moderation.';
-  if (score >= 35) return 'Not an ideal everyday choice.';
-  return 'Highly processed. Best treated as an occasional treat.';
+function generalVerdict(score, t) {
+  if (score == null) return t('result_verdictNoData');
+  if (score >= 80) return t('result_verdictExcellent');
+  if (score >= 65) return t('result_verdictGood');
+  if (score >= 50) return t('result_verdictModerate');
+  if (score >= 35) return t('result_verdictNotIdeal');
+  return t('result_verdictTreat');
 }
 
 // Builds the single headline verdict shown at the very top — the one
 // sentence that answers "should I eat this", so the user never has to
 // piece it together themselves from raw numbers.
-function buildVerdict({ hasProfile, match, generalScore }) {
+function buildVerdict({ hasProfile, match, generalScore }, t) {
   if (hasProfile && match) {
     if (match.unsafe) {
       return {
-        title: 'Best avoided',
-        subtitle: match.negatives[0] || 'This conflicts with your health profile.',
+        title: t('result_verdictBestAvoided'),
+        subtitle: match.negatives[0] ? t(match.negatives[0].key, match.negatives[0].vars) : t('result_conflictProfile'),
         tone: 'danger',
       };
     }
-    const bySeverityNegative = match.negatives[0];
-    const titles = {
-      'Excellent Match': 'Great fit for you',
-      'Good Match': 'Good fit for you',
-      'Fair Match': 'OK in moderation',
-      'Poor Match': 'Not a great fit for you',
-      'Not Recommended': 'Best avoided for you',
+    if (match.score == null) {
+      return {
+        title: t('result_notEnoughData'),
+        subtitle: generalVerdict(generalScore, t),
+        tone: 'neutral',
+      };
+    }
+    const negative = match.negatives[0];
+    const positive = match.positives[0];
+    const titleKeys = {
+      'Excellent Match': 'result_fitGreat',
+      'Good Match': 'result_fitGood',
+      'Fair Match': 'result_fitFair',
+      'Poor Match': 'result_fitPoor',
+      'Not Recommended': 'result_fitAvoid',
     };
     return {
-      title: titles[match.level] || match.level,
-      subtitle: bySeverityNegative || match.positives[0] || generalVerdict(generalScore),
-      tone: match.score >= 65 ? 'good' : match.score >= 45 ? 'moderate' : 'danger',
+      title: t(titleKeys[match.level] || 'result_fitFair'),
+      subtitle: negative
+        ? t(negative.key, negative.vars)
+        : positive
+          ? t(positive.key, positive.vars)
+          : generalVerdict(generalScore, t),
+      tone: ['Excellent Match', 'Good Match'].includes(match.level)
+        ? 'good'
+        : match.level === 'Fair Match'
+          ? 'moderate'
+          : 'danger',
     };
   }
   return {
     title:
-      generalScore == null ? 'Not enough data' :
-      generalScore >= 80 ? 'Excellent choice' :
-      generalScore >= 65 ? 'Good choice' :
-      generalScore >= 50 ? 'Fine in moderation' :
-      generalScore >= 35 ? 'Not ideal' : 'Best avoided',
-    subtitle: generalVerdict(generalScore),
+      generalScore == null ? t('result_notEnoughData') :
+      generalScore >= 80 ? t('result_excellentChoice') :
+      generalScore >= 65 ? t('result_goodChoice') :
+      generalScore >= 50 ? t('result_fineModeration') :
+      generalScore >= 35 ? t('result_notIdeal') : t('result_bestAvoided'),
+    subtitle: generalVerdict(generalScore, t),
     tone: generalScore == null ? 'neutral' : generalScore >= 65 ? 'good' : generalScore >= 40 ? 'moderate' : 'danger',
   };
 }
@@ -183,7 +226,7 @@ export default function ResultScreen({ route, navigation }) {
   const features = result?.ml_features ?? {};
   const ocrConfidence = result?.ocr?.average_confidence ?? null;
 
-  const productName = parsed.product_name || parsed.brand || "Unidentified Product";
+  const productName = parsed.product_name || parsed.brand || t('result_unidentified');
   const brand = parsed.brand || '';
 
   const nutrition = parsed.nutrition || {};
@@ -195,15 +238,66 @@ export default function ResultScreen({ route, navigation }) {
   const warnings = analysis?.warnings ?? [];
   const visibleNutrients = NUTRIENT_ROWS.filter((row) => nutrition[row.key]?.value != null);
 
-  // The printed values are normally per serving; the panel says which
-  // basis it is showing and only adds a per-100 g column when a gram
-  // serving size makes that conversion reliable.
-  const per100IsSource = isAlreadyPer100(parsed.serving);
-  const servingGrams = servingSizeInGrams(parsed.serving);
-  const showPer100Column = !per100IsSource && servingGrams != null;
-  const servingLabel = parsed.serving?.size
-    ? `${parsed.serving.size}${parsed.serving.unit || 'g'}`
+  // Which basis did the label actually declare? (per serving, per 100 g,
+  // per 100 ml, per container). The printed values in parsed.nutrition are
+  // always in this declared basis; ml_features are per-100 values only
+  // when the backend marked a reliable conversion.
+  const basis = resolveNutritionBasis(parsed);
+  const declaredBasis = basis.declared || 'per_serving';
+  const per100Basis = basis.per100; // 'per_100g' | 'per_100ml' | null
+  const servingLabel = basis.servingSize
+    ? `${basis.servingSize}${basis.servingUnit || 'g'}`
     : null;
+
+  // Daily Value standard: detected on the label, else unknown (no guessing).
+  const detectedStandard = parsed.label_standard && parsed.label_standard !== 'unknown'
+    ? parsed.label_standard
+    : resolveDailyValueStandard(rawText);
+  const dvStandard = detectedStandard || null;
+  const dvStandardKey = detectedStandard === 'FSSAI'
+    ? 'dv_standard_fssai'
+    : detectedStandard === 'EU'
+      ? 'dv_standard_eu'
+      : detectedStandard === 'FDA'
+        ? 'dv_standard_fda'
+        : 'dv_standard_unknown';
+
+  const declaredBasisLabel = declaredBasis === 'per_100g'
+    ? t('result_basis_per100g')
+    : declaredBasis === 'per_100ml'
+      ? t('result_basis_per100ml')
+      : declaredBasis === 'per_container'
+        ? t('result_basis_perContainer')
+        : servingLabel
+          ? t('result_perServing', { size: servingLabel })
+          : t('serving_type_per_serving');
+
+  // FSSAI declares %RDA per serve, not per 100 g.  Do not compute a
+  // per-100 g percentage and present it as FSSAI %RDA when the label is
+  // declared per 100 g/ml.  With no identified standard, show no %DV at all.
+  const fssaiPerServeUnavailable =
+    detectedStandard === 'FSSAI' && !['per_serving', 'per_container'].includes(declaredBasis);
+  const dvRows = detectedStandard === 'FSSAI'
+    ? (fssaiPerServeUnavailable ? [] : DV_ROWS_FSSAI)
+    : detectedStandard === 'EU'
+      ? DV_ROWS_EU
+      : detectedStandard === 'FDA'
+        ? DV_ROWS_FDA
+        : [];
+
+  // Convert one printed nutrition entry to the unit its DV reference uses.
+  const dvQuantity = (entry, toMg) => {
+    if (!entry || typeof entry.value !== 'number' || !Number.isFinite(entry.value)) return null;
+    const unit = String(entry.unit || '').toLowerCase();
+    if (toMg) {
+      if (unit === 'mg') return entry.value;
+      if (unit === 'g') return entry.value * 1000;
+      return null;
+    }
+    if (unit === 'g') return entry.value;
+    if (unit === 'mg') return entry.value / 1000;
+    return null;
+  };
 
   // [name, formatted display string] pairs, omitting any vitamin/mineral
   // with no usable value instead of ever rendering "[object Object]".
@@ -221,8 +315,8 @@ export default function ResultScreen({ route, navigation }) {
   }, [result, profile]);
 
   const verdict = useMemo(
-    () => buildVerdict({ hasProfile, match, generalScore: analysis.general_score }),
-    [hasProfile, match, analysis.general_score]
+    () => buildVerdict({ hasProfile, match, generalScore: analysis.general_score }, t),
+    [hasProfile, match, analysis.general_score, t]
   );
 
   // Offer real alternatives whenever this product scored poorly —
@@ -245,13 +339,19 @@ export default function ResultScreen({ route, navigation }) {
       items.push({ text, kind, source });
     };
     if (match) {
-      match.negatives.forEach((t) => add(t, 'negative', 'you'));
-      match.positives.forEach((t) => add(t, 'positive', 'you'));
+      match.negatives.forEach((r) => add(t(r.key, r.vars), 'negative', 'you'));
+      match.positives.forEach((r) => add(t(r.key, r.vars), 'positive', 'you'));
     }
-    (analysis.negative_reasons || []).forEach((t) => add(t, 'negative', 'general'));
-    (analysis.positive_reasons || []).forEach((t) => add(t, 'positive', 'general'));
+    (analysis.negative_reasons || []).forEach((raw) => {
+      const key = nutrientLabelKey(raw);
+      add(key ? t(key) : raw, 'negative', 'general');
+    });
+    (analysis.positive_reasons || []).forEach((raw) => {
+      const key = nutrientLabelKey(raw);
+      add(key ? t(key) : raw, 'positive', 'general');
+    });
     return items.slice(0, 8);
-  }, [match, analysis]);
+  }, [match, analysis, t]);
 
   // Scopes NutriBot to this exact scan — grounded in the same real data
   // shown on this page, so it can't hallucinate different numbers.
@@ -262,7 +362,7 @@ export default function ResultScreen({ route, navigation }) {
     grade: analysis.nutrition_grade ?? null,
     personalScore: match && !match.unsafe ? match.score : null,
     matchLevel: match?.level ?? null,
-    matchReasons: [...(match?.negatives || []), ...(match?.positives || [])].slice(0, 10),
+    matchReasons: [...(match?.negatives || []), ...(match?.positives || [])].slice(0, 10).map((r) => r.text),
     nutritionPer100g: {
       energy: features.energy_100g ?? null,
       sugars: features.sugars_100g ?? null,
@@ -277,14 +377,27 @@ export default function ResultScreen({ route, navigation }) {
   const userAllergySet = new Set((profile?.allergies || []).map((a) => a.toLowerCase()));
   const lowConfidence = typeof ocrConfidence === 'number' && ocrConfidence > 0 && ocrConfidence < 0.6;
 
+  const isPer100Declared = declaredBasis === 'per_100g' || declaredBasis === 'per_100ml';
+
   const quickFacts = QUICK_FACTS.map((fact) => {
     const featureVal = features[fact.featureKey];
-    if (typeof featureVal !== 'number') return null;
-    const status = fact.status(featureVal);
-    const servingEntry = nutrition[fact.nutritionKey];
-    const display = servingEntry?.value != null
-      ? { value: servingEntry.value, unit: servingEntry.unit, basis: 'serving' }
-      : { value: featureVal, unit: fact.nutritionKey === 'energy' ? 'kcal' : 'g', basis: '100g' };
+    const hasFeature = typeof featureVal === 'number' && Number.isFinite(featureVal);
+    const entry = nutrition[fact.nutritionKey];
+    const hasEntry = entry && typeof entry.value === 'number' && Number.isFinite(entry.value);
+    if (!hasFeature && !hasEntry) return null;
+    const status = hasFeature ? fact.status(featureVal) : 'neutral';
+    // Prefer the printed value (keeps its operator, e.g. "<1 g") and show
+    // its real basis. Only fall back to the per-100 feature when no printed
+    // value exists.
+    const display = hasEntry
+      ? {
+          text: formatNutritionValue(entry.value, entry.unit || fact.unit, entry.comparison),
+          basis: isPer100Declared ? declaredBasis : 'serving',
+        }
+      : {
+          text: `${roundNutrition(featureVal)}${fact.nutritionKey === 'energy' ? 'kcal' : 'g'}`,
+          basis: per100Basis || 'per_100g',
+        };
     return { ...fact, status, display };
   }).filter(Boolean);
 
@@ -306,66 +419,106 @@ export default function ResultScreen({ route, navigation }) {
   // rather than a vague warning.
   const priorityHealthSignals = useMemo(() => {
     const signals = [];
-    const declaredAllergens = allergens || [];
     const userAllergies = profile?.allergies || [];
-    const hasAllergyConflict = match?.unsafe && userAllergies.length > 0;
 
+    // Allergy status: distinguishes actual match / cross-contact /
+    // no matching ingredient / insufficient label information.
     if (userAllergies.length > 0) {
-      if (hasAllergyConflict) {
+      const status = buildAllergenStatus(userAllergies, parsed);
+      if (status?.conflict) {
+        const allergyReason = match?.negatives?.find(
+          (n) => n.key === 'r_allergy_contains' || n.key === 'r_allergy_mayContain'
+        );
         signals.push({
           tone: 'danger',
-          title: 'Allergen Conflict Detected',
-          body: match.negatives.find((n) => n.toLowerCase().includes('allergy')) || 'This product conflicts with a declared allergy.',
+          title: t(status.titleKey),
+          body: allergyReason
+            ? t(allergyReason.key, allergyReason.vars)
+            : t(status.bodyKey, status.vars),
         });
-      } else {
+      } else if (status) {
         signals.push({
-          tone: 'good',
-          title: 'Allergen Screen Clear',
-          body: declaredAllergens.length > 0
-            ? `No cross-contamination identified with your declared allergies (${userAllergies.join(', ')}).`
-            : `No allergens declared on this label, and none identified against your profile (${userAllergies.join(', ')}).`,
+          tone: status.tone === 'good' ? 'neutral' : status.tone,
+          title: t(status.titleKey),
+          body: t(status.bodyKey, status.vars),
         });
       }
     }
 
-    // Highest-impact negative factor with a real per-100g / per-serving
-    // number attached, shown as a specific clinical-style finding.
+    // Highest-impact negative factor with a real printed value attached,
+    // shown in the label's declared basis (never mislabelled per 100 g).
     const topNegative = match?.factors?.find((f) => f.sentiment === 'negative' && f.category !== 'allergy');
     if (topNegative) {
-      const isSodium = /sodium/i.test(topNegative.text);
-      const isSugar = /sugar/i.test(topNegative.text) && !/sugar-free|low sugar/i.test(topNegative.text);
-      const isSatFat = /saturated fat/i.test(topNegative.text);
+      const isSodium = /sodium/i.test(topNegative.key);
+      const isSugar = /sugar/i.test(topNegative.key) && !/low_sugar|low_satfat/i.test(topNegative.key);
+      const isSatFat = /satfat/i.test(topNegative.key);
       let dvInfo = null;
-      if (isSodium && typeof features.sodium_100g === 'number') {
-        const mg = Math.round(features.sodium_100g * 1000);
-        const perServing = parsed.serving?.size ? Math.round((mg * parsed.serving.size) / 100) : null;
-        // AHA guidance: general upper limit is 2,300mg/day, but for
-        // anyone managing blood pressure or heart disease specifically,
-        // AHA's ideal limit tightens to 1,500mg/day — using that
-        // stricter reference here is what makes this a genuinely
-        // *personalized* threshold rather than the same generic %DV
-        // shown on the Nutrition Facts panel below.
-        const hasBpCondition = (profile?.diseases || []).some((d) => d === 'Blood Pressure' || d === 'Heart Disease');
-        const sodiumReference = hasBpCondition ? 1500 : 2300;
-        const pct = Math.round((mg / sodiumReference) * 100);
-        dvInfo = `Measured ${mg}mg/100g${perServing != null ? ` (${perServing}mg/serving)` : ''} — ${pct}% of your ${hasBpCondition ? 'personalized (1,500mg)' : 'daily (2,300mg)'} sodium threshold in a single 100g portion.`;
-      } else if (isSugar && typeof features.sugars_100g === 'number') {
-        const pct = percentDV(features.sugars_100g, 'addedSugar');
-        dvInfo = `Measured ${features.sugars_100g}g/100g — ${pct}% of the daily free-sugar reference intake.`;
-      } else if (isSatFat && typeof features['saturated-fat_100g'] === 'number') {
-        const pct = percentDV(features['saturated-fat_100g'], 'saturatedFat');
-        dvInfo = `Measured ${features['saturated-fat_100g']}g/100g — ${pct}% of the daily saturated fat limit.`;
+      if (isSodium) {
+        const mgRaw = dvQuantity(nutrition.sodium, true);
+        if (mgRaw != null) {
+          const mg = roundNutrition(mgRaw);
+          const hasBpCondition = (profile?.diseases || []).some((d) => d === 'Blood Pressure' || d === 'Heart Disease');
+          const canUseStandard =
+            (detectedStandard === 'FDA' || detectedStandard === 'FSSAI') &&
+            !fssaiPerServeUnavailable;
+          if (canUseStandard) {
+            const sodiumReference = hasBpCondition
+              ? 1500
+              : detectedStandard === 'FSSAI'
+                ? 2000
+                : 2300;
+            const pct = Math.round((mgRaw / sodiumReference) * 100);
+            dvInfo = t('result_dvSodiumBasis', {
+              mg,
+              basis: declaredBasisLabel,
+              pct,
+              reference: hasBpCondition
+                ? t('result_dvSodiumPersonal')
+                : detectedStandard === 'FSSAI'
+                  ? t('result_dvSodiumFssai')
+                  : t('result_dvSodiumDaily'),
+            });
+          } else {
+            dvInfo = t('result_dvSodiumBasisNoPct', { mg, basis: declaredBasisLabel });
+          }
+        }
+      } else if (isSugar) {
+        const entry = nutrition.sugars;
+        if (entry && typeof entry.value === 'number') {
+          dvInfo = t('result_dvTotalSugar', {
+            value: formatNutritionValue(entry.value, entry.unit, entry.comparison),
+            basis: declaredBasisLabel,
+          });
+        }
+      } else if (isSatFat) {
+        const entry = nutrition.saturated_fat;
+        const grams = dvQuantity(entry, false);
+        if (grams != null) {
+          const pct = (detectedStandard === 'FDA' || detectedStandard === 'EU')
+            ? percentDV(grams, 'saturatedFat', dvStandard)
+            : null;
+          dvInfo = pct != null
+            ? t('result_dvSatFatBasis', {
+                value: formatNutritionValue(entry.value, entry.unit, entry.comparison),
+                basis: declaredBasisLabel,
+                pct,
+              })
+            : t('result_dvSatFatBasisNoPct', {
+                value: formatNutritionValue(entry.value, entry.unit, entry.comparison),
+                basis: declaredBasisLabel,
+              });
+        }
       }
       signals.push({
         tone: 'warning',
-        title: `${topNegative.text.split('—')[0].trim()}`,
-        body: dvInfo || topNegative.text,
-        priority: Math.abs(topNegative.points) >= 15 ? 'High Priority' : null,
+        title: t(topNegative.key, topNegative.vars),
+        body: dvInfo || t(topNegative.key, topNegative.vars),
+        priority: Math.abs(topNegative.points) >= 15 ? t('result_highPriority') : null,
       });
     }
 
     return signals;
-  }, [allergens, profile, match, features, parsed.serving]);
+  }, [profile, match, parsed, nutrition, dvStandard, detectedStandard, fssaiPerServeUnavailable, declaredBasisLabel, t]);
 
   // "Better Matches for You" — a small inline preview of real
   // alternative products (same Open Food Facts search the full Compare
@@ -405,6 +558,26 @@ export default function ResultScreen({ route, navigation }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showAlternatives, productName, profile]);
 
+  // %DV rows in the label's declared basis. Missing values are skipped.
+  const dvDisplayRows = dvRows.map((row) => {
+    const entry = nutrition[row.nutritionKey];
+    const qty = dvQuantity(entry, row.toMg);
+    if (qty == null) return null;
+    const displayValue = row.toMg ? Math.round(qty) : qty;
+    const pct = percentDV(qty, row.refKey, dvStandard);
+    const tier = dvTier(pct);
+    const comparison = entry.comparison || null;
+    const marker = comparisonMarker(comparison);
+    return {
+      ...row,
+      displayText: formatNutritionValue(displayValue, row.unit, comparison),
+      pct,
+      pctPrefix: comparison === '<' ? '<' : comparison === '>' ? '>' : comparison === '~' ? '~' : '',
+      tier,
+      marker,
+    };
+  }).filter((row) => row && row.pct != null);
+
   if (!result) {
     return (
       <ScrollView style={styles.flex} contentContainerStyle={styles.container}>
@@ -433,54 +606,54 @@ export default function ResultScreen({ route, navigation }) {
             {brand ? <Text style={styles.brandText}>{brand}</Text> : null}
             {parsed.serving?.size ? (
               <Text style={styles.servingText}>
-                {t('result_serving')}: {parsed.serving.size}{parsed.serving.unit || 'g'} · {(parsed.serving.type || 'per_serving').replace(/_/g, ' ')}
+                {t('result_serving')}: {parsed.serving.size}{parsed.serving.unit || 'g'} · {parsed.serving.type ? t(`serving_type_${parsed.serving.type}`) : t('serving_type_per_serving')}
               </Text>
             ) : null}
 
             <View style={styles.metaRow}>
               {typeof ocrConfidence === 'number' ? (
                 <View style={[styles.metaPill, ocrConfidence >= 0.85 ? styles.metaPillGood : ocrConfidence >= 0.6 ? styles.metaPillModerate : styles.metaPillLow]}>
-                  <Text style={styles.metaPillText}>{Math.round(ocrConfidence * 100)}% OCR Confidence</Text>
+                  <Text style={styles.metaPillText}>{t('result_ocrConfidence', { pct: Math.round(ocrConfidence * 100) })}</Text>
                 </View>
               ) : null}
               {novaResult.group != null ? (
                 <View style={styles.metaPill}>
-                  <Text style={styles.metaPillText}>NOVA {novaResult.group} · {novaResult.label}</Text>
+                  <Text style={styles.metaPillText}>{t('result_nova', { group: novaResult.group, label: t(novaResult.labelKey) })}</Text>
                 </View>
               ) : null}
-              <Text style={styles.metaTimestamp}>Scanned today, {scanTimeLabel}</Text>
+              <Text style={styles.metaTimestamp}>{t('result_scannedToday', { time: scanTimeLabel })}</Text>
             </View>
 
             {match?.unsafe ? (
               <View style={styles.safetyAlert}>
                 <Text style={styles.safetyAlertText}>
-                  ⚠ {match.negatives[0] || 'This conflicts with your health profile.'}
+                  ⚠ {match.negatives[0] ? t(match.negatives[0].key, match.negatives[0].vars) : t('result_conflictProfile')}
                 </Text>
               </View>
             ) : null}
 
             <View style={styles.scoreCardsRow}>
               <View style={styles.scoreCard}>
-                <Text style={styles.scoreCardLabel}>STANDARD NUTRI</Text>
-                <Text style={styles.scoreCardGrade}>Grade {(analysis.nutrition_grade || '?').toUpperCase()}</Text>
+                <Text style={styles.scoreCardLabel}>{t('result_standardNutri')}</Text>
+                <Text style={styles.scoreCardGrade}>{t('result_gradeLabel', { grade: (analysis.nutrition_grade || '?').toUpperCase() })}</Text>
                 <View style={styles.scoreCardNumberRow}>
                   <Text style={styles.scoreCardNumber}>{analysis.general_score ?? '—'}</Text>
                   <Text style={styles.scoreCardOutOf}>/100</Text>
                 </View>
-                <Text style={styles.scoreCardCaption}>Objective composition</Text>
+                <Text style={styles.scoreCardCaption}>{t('result_objective')}</Text>
               </View>
 
               <View style={styles.scoreCardDivider} />
 
               <View style={styles.scoreCard}>
-                <Text style={styles.scoreCardLabel}>PERSONAL FIT</Text>
+                <Text style={styles.scoreCardLabel}>{t('result_personalFit')}</Text>
                 <Text
                   style={[
                     styles.scoreCardGrade,
                     { color: match?.unsafe ? '#FF8A80' : verdict.tone === 'good' ? '#8FE39A' : verdict.tone === 'moderate' ? '#F0C24B' : verdict.tone === 'danger' ? '#FF8A80' : COLORS.white },
                   ]}
                 >
-                  {hasProfile ? (match?.unsafe ? 'Unsafe' : match?.level?.replace(' Match', '') || '—') : 'Set up profile'}
+                  {hasProfile ? (match?.unsafe ? t('result_unsafe') : match?.level ? t(MATCH_LEVEL_KEYS[match.level] || 'level_fair') : '—') : t('result_setUpProfile')}
                 </Text>
                 <View style={styles.scoreCardNumberRow}>
                   <Text style={styles.scoreCardNumber}>
@@ -488,16 +661,35 @@ export default function ResultScreen({ route, navigation }) {
                   </Text>
                   {hasProfile && !match?.unsafe ? <Text style={styles.scoreCardOutOf}>/100</Text> : null}
                 </View>
-                <Text style={styles.scoreCardCaption}>{hasProfile ? 'Calibrated for you' : 'Personalize your score'}</Text>
+                <Text style={styles.scoreCardCaption}>{hasProfile ? t('result_calibratedForYou') : t('result_personalizeScore')}</Text>
               </View>
             </View>
 
             {hasProfile && match && !match.unsafe && typeof analysis.general_score === 'number' && match.score !== analysis.general_score ? (
               <View style={styles.varianceRow}>
                 <Text style={[styles.varianceText, { color: match.score >= analysis.general_score ? '#8FE39A' : '#FF8A80' }]}>
-                  {match.score >= analysis.general_score ? '↑' : '↓'} {Math.abs(match.score - analysis.general_score)} pt variance from your profile
-                  {match.factors?.[0] ? ` — ${match.factors[0].text}` : ''}
+                  {match.score >= analysis.general_score ? '↑' : '↓'} {t('result_ptsVariance', { points: Math.abs(match.score - analysis.general_score) })}
+                  {match.factors?.[0] ? ` — ${t(match.factors[0].key, match.factors[0].vars)}` : ''}
                 </Text>
+              </View>
+            ) : null}
+
+            {hasProfile && match?.scoreCap != null ? (
+              <Text style={styles.capNote}>{t('result_scoreCapped', { cap: match.scoreCap })}</Text>
+            ) : null}
+
+            {hasProfile && match?.dimensions ? (
+              <View style={styles.suitabilityRow}>
+                {[
+                  ['suitability_diet', match.dimensions.diet?.status],
+                  ['suitability_goal', match.dimensions.healthGoal?.status],
+                  ['suitability_allergens', match.dimensions.allergens?.status],
+                  ['suitability_conditions', match.dimensions.conditions?.status],
+                ].map(([labelKey, status]) => (
+                  <Text key={labelKey} style={styles.suitabilityText}>
+                    {t(labelKey)}: {t(`suit_status_${status || 'unknown'}`)}
+                  </Text>
+                ))}
               </View>
             ) : null}
 
@@ -512,7 +704,7 @@ export default function ResultScreen({ route, navigation }) {
                     onPress={() => navigation.navigate('Profile')}
                     accessibilityRole="button"
                   >
-                    <Text style={styles.profileNudgeText}>Set up your health profile for a personalized score ›</Text>
+                    <Text style={styles.profileNudgeText}>{t('result_profileNudge')}</Text>
                   </TouchableOpacity>
                 ) : null}
               </View>
@@ -523,9 +715,7 @@ export default function ResultScreen({ route, navigation }) {
 
       {lowConfidence ? (
         <View style={styles.confidenceNote}>
-          <Text style={styles.confidenceNoteText}>
-            This scan had lower text-recognition confidence — double-check key values against the package, or rescan with better lighting.
-          </Text>
+          <Text style={styles.confidenceNoteText}>{t('result_lowConfidence')}</Text>
         </View>
       ) : null}
 
@@ -536,11 +726,15 @@ export default function ResultScreen({ route, navigation }) {
             <View key={fact.key} style={styles.quickFactCard}>
               <View style={[styles.quickFactDot, { backgroundColor: STATUS_COLORS[fact.status] }]} />
               <Text style={styles.quickFactValue}>
-                {fact.display.value}{fact.display.unit}
+                {fact.display.text}
               </Text>
               <Text style={styles.quickFactLabel}>
                 {t(fact.labelKey)}
-                {fact.display.basis === '100g' ? t('unit_per100g') : ` (${t('unit_perServing')})`}
+                {fact.display.basis === 'per_100g'
+                  ? t('unit_per100g')
+                  : fact.display.basis === 'per_100ml'
+                    ? t('result_basis_per100ml')
+                    : ` (${t('unit_perServing')})`}
               </Text>
             </View>
           ))}
@@ -590,9 +784,12 @@ export default function ResultScreen({ route, navigation }) {
       {warnings.length > 0 ? (
         <View style={styles.warningCard}>
           <Text style={styles.warningTitle}>{t('result_warnings')}</Text>
-          {warnings.map((warning, i) => (
-            <Text key={i} style={styles.warningText}>⚠ {warning}</Text>
-          ))}
+          {warnings.map((warning, i) => {
+            const mapped = warningToMessage(warning);
+            return (
+              <Text key={i} style={styles.warningText}>⚠ {mapped ? t(mapped.key, mapped.vars) : warning}</Text>
+            );
+          })}
         </View>
       ) : null}
 
@@ -613,8 +810,8 @@ export default function ResultScreen({ route, navigation }) {
                   ]}
                 />
                 <View style={styles.differsTextCol}>
-                  <Text style={styles.differsCategory}>{FACTOR_CATEGORY_LABELS[factor.category] || factor.category}</Text>
-                  <Text style={styles.differsText}>{factor.text}</Text>
+                  <Text style={styles.differsCategory}>{FACTOR_CATEGORY_KEYS[factor.category] ? t(FACTOR_CATEGORY_KEYS[factor.category]) : factor.category}</Text>
+                  <Text style={styles.differsText}>{t(factor.key, factor.vars)}</Text>
                 </View>
                 <Text
                   style={[
@@ -622,7 +819,7 @@ export default function ResultScreen({ route, navigation }) {
                     { color: factor.sentiment === 'positive' ? STATUS.good : COLORS.error },
                   ]}
                 >
-                  {factor.points >= 0 ? '+' : ''}{factor.points} pts
+                  {t('result_points', { points: `${factor.points >= 0 ? '+' : ''}${factor.points}` })}
                 </Text>
               </View>
             ))}
@@ -642,7 +839,7 @@ export default function ResultScreen({ route, navigation }) {
                 </Text>
                 <Text style={styles.insightText}>{item.text}</Text>
                 {item.source === 'you' ? (
-                  <View style={styles.insightTag}><Text style={styles.insightTagText}>for you</Text></View>
+                  <View style={styles.insightTag}><Text style={styles.insightTagText}>{t('result_forYou')}</Text></View>
                 ) : null}
               </View>
             ))}
@@ -745,16 +942,16 @@ export default function ResultScreen({ route, navigation }) {
                   novaResult.group === 4 ? styles.novaBadgeHeavy : novaResult.group === 3 ? styles.novaBadgeModerate : styles.novaBadgeLight,
                 ]}
               >
-                <Text style={styles.novaBadgeText}>NOVA {novaResult.group} · {novaResult.label}</Text>
+                <Text style={styles.novaBadgeText}>{t('result_nova', { group: novaResult.group, label: t(novaResult.labelKey) })}</Text>
               </View>
             ) : null}
           </View>
-          <Text style={styles.sectionSubtitle}>{novaResult.summary}</Text>
+          <Text style={styles.sectionSubtitle}>{t(novaResult.summaryKey, novaResult.summaryVars)}</Text>
           {allergens.length > 0 ? (
             <Text style={styles.sectionSubtitle}>
-              Declared allergens: {allergens.join(', ')}
+              {t('result_declaredAllergens', { list: allergens.join(', ') })}
               {userAllergySet.size > 0 && allergens.some((a) => userAllergySet.has(a.toLowerCase()))
-                ? ' — matches your allergy profile'
+                ? t('result_allergenMatch')
                 : ''}
             </Text>
           ) : null}
@@ -791,40 +988,47 @@ export default function ResultScreen({ route, navigation }) {
         </View>
       ) : null}
 
-      {/* ================= NUTRITION FACTS (%DV bars, per 100g) ================= */}
+      {/* ================= NUTRITION FACTS (%DV bars, declared basis) ================= */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>{t('result_nutritionFacts')}</Text>
-        <Text style={styles.sectionSubtitle}>{t('result_per100gDV')}</Text>
-        <View style={styles.dvCard}>
-          {DV_ROWS.map((row) => {
-            const raw = features[row.featureKey];
-            if (typeof raw !== 'number') return null;
-            const displayValue = row.toMg ? Math.round(raw * 1000) : raw;
-            const pct = row.key === 'sodium'
-              ? percentDV(displayValue, 'sodium')
-              : percentDV(raw, row.key === 'addedSugar' ? 'addedSugar' : row.key);
-            const tier = dvTier(pct);
-            // For "good when high" nutrients like fiber, a high %DV is
-            // GOOD (green), not a warning — invert the color mapping.
-            const tierColor = row.goodWhenHigh
-              ? (tier === 'high' ? DV_TIER_COLORS.low : tier === 'low' ? DV_TIER_COLORS.high : DV_TIER_COLORS.moderate)
-              : DV_TIER_COLORS[tier] || COLORS.outline;
-            const barWidth = Math.max(4, Math.min(100, pct ?? 0));
-            return (
-              <View key={row.key} style={styles.dvRow}>
-                <View style={styles.dvRowHeader}>
-                  <Text style={styles.dvLabel}>{t(row.labelKey)}</Text>
-                  <Text style={styles.dvValue}>
-                    {displayValue}{row.unit} {pct != null ? `(${pct}% DV)` : ''}
-                  </Text>
+        <Text style={styles.sectionSubtitle}>
+          {detectedStandard
+            ? t('result_basisDv', { basis: declaredBasisLabel, standard: t(dvStandardKey) })
+            : t('result_basisOnly', { basis: declaredBasisLabel })}
+        </Text>
+        {!detectedStandard ? (
+          <Text style={styles.sectionSubtitle}>{t('result_standardUnknownNote')}</Text>
+        ) : null}
+        {fssaiPerServeUnavailable ? (
+          <Text style={styles.sectionSubtitle}>{t('result_fssaiPerServeNote')}</Text>
+        ) : null}
+        {dvDisplayRows.length > 0 ? (
+          <View style={styles.dvCard}>
+            {dvDisplayRows.map((row) => {
+              const tierColor = row.goodWhenHigh
+                ? (row.tier === 'high' ? DV_TIER_COLORS.low : row.tier === 'low' ? DV_TIER_COLORS.high : DV_TIER_COLORS.moderate)
+                : DV_TIER_COLORS[row.tier] || COLORS.outline;
+              const barWidth = Math.max(4, Math.min(100, row.pct ?? 0));
+              return (
+                <View key={row.key} style={styles.dvRow}>
+                  <View style={styles.dvRowHeader}>
+                    <Text style={styles.dvLabel}>{t(row.labelKey)}</Text>
+                    <Text style={styles.dvValue}>
+                      {row.displayText}{row.pct != null ? ` (${row.pctPrefix}${row.pct}% DV)` : ''}
+                    </Text>
+                  </View>
+                  <View style={styles.dvBarTrack}>
+                    <View style={[styles.dvBarFill, { width: `${barWidth}%`, backgroundColor: tierColor }]} />
+                  </View>
                 </View>
-                <View style={styles.dvBarTrack}>
-                  <View style={[styles.dvBarFill, { width: `${barWidth}%`, backgroundColor: tierColor }]} />
-                </View>
-              </View>
-            );
-          })}
-        </View>
+              );
+            })}
+          </View>
+        ) : (
+          <Text style={styles.sectionSubtitle}>
+            {!detectedStandard ? t('result_noDvUnknown') : t('result_noDvData')}
+          </Text>
+        )}
       </View>
 
       {/* ================= FULL NUTRITION PANEL (collapsible) ================= */}
@@ -844,18 +1048,19 @@ export default function ResultScreen({ route, navigation }) {
               {visibleNutrients.length > 0 ? (
                 <>
                   <Text style={styles.nutritionBasisHeading}>
-                    {per100IsSource
-                      ? t('result_per100g')
-                      : servingLabel
-                        ? t('result_perServing', { size: servingLabel })
-                        : t('result_serving')}
+                    {declaredBasisLabel}
                   </Text>
                   <View style={styles.nutritionCard}>
                     {visibleNutrients.map((row, i) => {
                       const entry = nutrition[row.key] || {};
                       const unit = entry.unit || row.unit;
-                      // Printed (usually per-serving) value, operator kept.
-                      const per100 = perServingToPer100(entry.value, parsed.serving);
+                      // Printed value in the label's declared basis, operator kept.
+                      const per100 = basis.per100
+                        ? perServingToPer100(entry.value, parsed.serving, basis.factor)
+                        : null;
+                      const per100Label = per100Basis === 'per_100ml'
+                        ? t('result_basis_per100ml')
+                        : t('result_basis_per100g');
                       return (
                         <View key={row.key} style={[styles.nutritionRow, i > 0 && styles.nutritionRowBorder]}>
                           <Text style={styles.nutritionLabel}>{t(row.labelKey)}</Text>
@@ -865,8 +1070,7 @@ export default function ResultScreen({ route, navigation }) {
                             </Text>
                             {per100 != null ? (
                               <Text style={styles.nutritionBasisValue}>
-                                {entry.comparison ? '≈ ' : ''}
-                                {roundNutrition(per100)} {unit}{t('unit_per100g')}
+                                {`≈ ${comparisonMarker(entry.comparison)}${roundNutrition(per100)} ${unit} · ${per100Label}`}
                               </Text>
                             ) : null}
                           </View>
@@ -874,9 +1078,13 @@ export default function ResultScreen({ route, navigation }) {
                       );
                     })}
                   </View>
-                  {showPer100Column ? (
+                  {basis.converted && basis.per100 && basis.factor ? (
                     <Text style={styles.nutritionBasisNote}>
-                      {t('result_per100g')}{' = '}{'× 100 ÷ '}{servingGrams}{' g'}
+                      {t('result_conversionNote', {
+                        per100: per100Basis === 'per_100ml' ? t('result_basis_per100ml') : t('result_basis_per100g'),
+                        declared: declaredBasisLabel,
+                        factor: roundNutrition(basis.factor),
+                      })}
                     </Text>
                   ) : null}
                 </>
@@ -904,7 +1112,7 @@ export default function ResultScreen({ route, navigation }) {
       ) : null}
 
       {/* ================= ASK NUTRIBOT ================= */}
-      <ProductChat productContext={productContext} />
+      <ProductChat productContext={productContext} title={t('chat_askNutriBot')} />
 
       {/* ================= Scanned text toggle ================= */}
       {rawText ? (
@@ -1156,6 +1364,28 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontFamily: FONT_FAMILIES.body,
     lineHeight: 17,
+  },
+  capNote: {
+    marginTop: 4,
+    fontSize: FONT_SIZES.xs,
+    color: '#FFDAD6',
+    fontFamily: FONT_FAMILIES.body,
+    lineHeight: 17,
+  },
+  suitabilityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: SPACING.sm,
+  },
+  suitabilityText: {
+    fontSize: 10,
+    color: 'rgba(255,255,255,0.78)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontFamily: FONT_FAMILIES.label,
   },
   verdictTextBlock: {
     flex: 1,

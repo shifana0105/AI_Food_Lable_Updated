@@ -110,7 +110,11 @@ function dedupeSubsumed(markers) {
  */
 export function classifyNovaGroup(ingredients) {
   if (!ingredients || ingredients.length === 0) {
-    return { group: null, label: 'Unknown', summary: 'Not enough ingredient data to classify.', heavyHits: [], mildHits: [] };
+    return {
+      group: null, label: 'Unknown', labelKey: 'nova_unknown',
+      summary: 'Not enough ingredient data to classify.', summaryKey: 'nova_summary_unknown',
+      heavyHits: [], mildHits: [],
+    };
   }
 
   const text = ingredients.join(', ').toLowerCase();
@@ -137,7 +141,13 @@ export function classifyNovaGroup(ingredients) {
     return {
       group: 4,
       label: 'Ultra-Processed',
+      labelKey: 'nova_4',
       summary: `Industrial formulation — ${heavyHits.length} processing marker${heavyHits.length === 1 ? '' : 's'} detected (${heavyHits.slice(0, 3).join(', ')}${heavyHits.length > 3 ? '…' : ''}).`,
+      summaryKey: 'nova_summary_4',
+      summaryVars: {
+        count: heavyHits.length,
+        items: `${heavyHits.slice(0, 3).join(', ')}${heavyHits.length > 3 ? '…' : ''}`,
+      },
       heavyHits,
       mildHits,
       fortificationHits,
@@ -149,9 +159,12 @@ export function classifyNovaGroup(ingredients) {
     return {
       group: 3,
       label: 'Processed',
+      labelKey: 'nova_3',
       summary: mildHits.length > 0
         ? `Whole ingredients with ${mildHits.length} mild additive${mildHits.length === 1 ? '' : 's'} (${mildHits.slice(0, 2).join(', ')}) — no industrial processing markers detected.`
         : 'Whole ingredients combined with simple additions (salt, sugar, oil) — no additives detected.',
+      summaryKey: mildHits.length > 0 ? 'nova_summary_3_mild' : 'nova_summary_3',
+      summaryVars: { count: mildHits.length, items: mildHits.slice(0, 2).join(', ') },
       heavyHits: [],
       mildHits,
       fortificationHits,
@@ -162,7 +175,9 @@ export function classifyNovaGroup(ingredients) {
     return {
       group: 1,
       label: 'Minimally Processed',
+      labelKey: 'nova_1',
       summary: 'A whole or minimally processed food with no significant additions.',
+      summaryKey: 'nova_summary_1',
       heavyHits: [],
       mildHits: [],
     };
@@ -171,7 +186,9 @@ export function classifyNovaGroup(ingredients) {
   return {
     group: 2,
     label: 'Processed Culinary Ingredient',
+    labelKey: 'nova_2',
     summary: 'A small number of basic culinary ingredients — no additives detected.',
+    summaryKey: 'nova_summary_2',
     heavyHits: [],
     mildHits: [],
   };

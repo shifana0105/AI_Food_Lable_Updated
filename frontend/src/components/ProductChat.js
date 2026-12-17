@@ -23,16 +23,28 @@ import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS, VIBRANT } 
 // hidden there; typing still works everywhere. Voice OUTPUT (NutriBot
 // reading its replies aloud) uses expo-speech, which *is* built into
 // Expo Go on every platform, so that works everywhere.
+// Speech recognition locales for the six interface languages, so
+// voice input listens in the language the user picked.
+const VOICE_LANGUAGES = {
+  en: 'en-US',
+  ta: 'ta-IN',
+  hi: 'hi-IN',
+  ml: 'ml-IN',
+  te: 'te-IN',
+  kn: 'kn-IN',
+};
+
 function getWebSpeechRecognition() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
-export default function ProductChat({ productContext = null, title = 'Ask NutriBot' }) {
-  const { language } = useI18n();
+export default function ProductChat({ productContext = null, title = null }) {
+  const { t, language } = useI18n();
+  const chatTitle = title || t('chat_askNutriBot');
   const introText = productContext
-    ? `Ask me anything about ${productContext.name || 'this product'} — how it fits your goals, allergies, or health conditions.`
-    : "Ask me anything about nutrition, food, or your health goals.";
+    ? t('chat_introProduct', { name: productContext.name || t('chat_thisProduct') })
+    : t('chat_introGeneral');
 
   const [messages, setMessages] = useState([{ role: 'assistant', text: introText }]);
   const [inputText, setInputText] = useState('');
@@ -79,7 +91,7 @@ export default function ProductChat({ productContext = null, title = 'Ask NutriB
     }
 
     const recognition = new SpeechRecognitionCtor();
-    recognition.lang = 'en-US';
+    recognition.lang = VOICE_LANGUAGES[language] || 'en-US';
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
 
@@ -115,7 +127,7 @@ export default function ProductChat({ productContext = null, title = 'Ask NutriB
       setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
       if (autoSpeak) speak(reply, replyIndex);
     } catch (e) {
-      setError(e.message || "NutriBot couldn't respond. Please try again.");
+      setError(t('chat_err'));
     } finally {
       setSending(false);
     }
@@ -125,9 +137,9 @@ export default function ProductChat({ productContext = null, title = 'Ask NutriB
     <View style={styles.card}>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.title}>{chatTitle}</Text>
           <Text style={styles.subtitle}>
-            {productContext ? `Scoped to ${productContext.name || 'this scan'}` : 'General nutrition assistant'}
+            {productContext ? t('chat_scopedTo', { name: productContext.name || t('chat_thisScan') }) : t('chat_generalAssistant')}
           </Text>
         </View>
         <TouchableOpacity
@@ -136,7 +148,7 @@ export default function ProductChat({ productContext = null, title = 'Ask NutriB
           accessibilityRole="button"
         >
           <Text style={[styles.autoSpeakToggleText, autoSpeak && styles.autoSpeakToggleTextActive]}>
-            {autoSpeak ? 'Voice: On' : 'Voice: Off'}
+            {autoSpeak ? t('chat_voiceOn') : t('chat_voiceOff')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -151,7 +163,7 @@ export default function ProductChat({ productContext = null, title = 'Ask NutriB
                 style={styles.speakButton}
                 accessibilityRole="button"
               >
-                <Text style={styles.speakButtonText}>{speakingIndex === i ? 'Stop' : 'Listen'}</Text>
+                <Text style={styles.speakButtonText}>{speakingIndex === i ? t('common_stop') : t('common_listen')}</Text>
               </TouchableOpacity>
             ) : null}
           </View>
@@ -172,8 +184,8 @@ export default function ProductChat({ productContext = null, title = 'Ask NutriB
           onChangeText={setInputText}
           placeholder={
             productContext
-              ? `Ask about ${productContext.name || 'this product'}...`
-              : 'Ask NutriBot a question...'
+              ? t('chat_placeholderProduct', { name: productContext.name || t('chat_thisProduct') })
+              : t('chat_placeholderGeneral')
           }
           placeholderTextColor={COLORS.outline}
           multiline
@@ -187,7 +199,7 @@ export default function ProductChat({ productContext = null, title = 'Ask NutriB
             accessibilityRole="button"
           >
             <Text style={[styles.micButtonText, listening && styles.micButtonTextActive]}>
-              {listening ? 'Listening…' : 'Speak'}
+              {listening ? t('chat_listening') : t('common_speak')}
             </Text>
           </TouchableOpacity>
         ) : null}
@@ -197,7 +209,7 @@ export default function ProductChat({ productContext = null, title = 'Ask NutriB
           style={[styles.sendButton, (!inputText.trim() || sending) && styles.sendButtonDisabled]}
           accessibilityRole="button"
         >
-          <Text style={styles.sendButtonText}>Send</Text>
+          <Text style={styles.sendButtonText}>{t('common_send')}</Text>
         </TouchableOpacity>
       </View>
     </View>

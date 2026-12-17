@@ -13,14 +13,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 import { sendChatMessage } from '../services/api';
+import { useI18n } from '../i18n';
 
-const QUICK_PROMPTS = ['PCOS/PCOD meals', 'Period nutrition', 'Build muscle', 'Weight loss', 'Compare brands'];
+const QUICK_PROMPT_KEYS = ['chat_quick1', 'chat_quick2', 'chat_quick3', 'chat_quick4', 'chat_quick5'];
 
 export default function ChatScreen({ navigation }) {
+  const { t, language } = useI18n();
   const [messages, setMessages] = useState([
     {
       id: '1',
-      text: "Hi! I'm NutriBot, your AI nutrition assistant. Ask me anything about food, nutrition, or health advice tailored to your profile!",
+      text: t('chat_greeting'),
       isUser: false,
     },
   ]);
@@ -61,11 +63,11 @@ export default function ChatScreen({ navigation }) {
       // No productContext here — this is the general assistant tab, not
       // scoped to a specific scan (see ProductChat, embedded on the
       // Result screen, for product-specific conversations).
-      const reply = await sendChatMessage(text, history.slice(0, -1), null);
+      const reply = await sendChatMessage(text, history.slice(0, -1), null, language);
 
       setMessages((prev) => [...prev, { id: (Date.now() + 1).toString(), text: reply, isUser: false }]);
     } catch (e) {
-      setError(e.message || "NutriBot couldn't respond. Please try again.");
+      setError(t('chat_err'));
     } finally {
       setIsTyping(false);
     }
@@ -80,8 +82,8 @@ export default function ChatScreen({ navigation }) {
       <View style={styles.flex}>
         {/* Header */}
         <View style={[styles.header, { paddingTop: insets.top + SPACING.md }]}>
-          <Text style={styles.headerTitle}>AI Nutrition Assistant</Text>
-          <Text style={styles.headerSubtitle}>Wellness - goals - product choices</Text>
+          <Text style={styles.headerTitle}>{t('chat_title')}</Text>
+          <Text style={styles.headerSubtitle}>{t('chat_subtitle')}</Text>
         </View>
 
         <ScrollView
@@ -90,9 +92,9 @@ export default function ChatScreen({ navigation }) {
           style={styles.quickPromptScroller}
           contentContainerStyle={styles.quickPrompts}
         >
-          {QUICK_PROMPTS.map((prompt) => (
-            <TouchableOpacity key={prompt} style={styles.quickPrompt} onPress={() => sendMessage(prompt)} accessibilityRole="button">
-              <Text style={styles.quickPromptText}>{prompt}</Text>
+          {QUICK_PROMPT_KEYS.map((promptKey) => (
+            <TouchableOpacity key={promptKey} style={styles.quickPrompt} onPress={() => sendMessage(t(promptKey))} accessibilityRole="button">
+              <Text style={styles.quickPromptText}>{t(promptKey)}</Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -132,10 +134,10 @@ export default function ChatScreen({ navigation }) {
 
         {/* Input */}
         <View style={[styles.inputContainer, { marginBottom: Math.max(insets.bottom, 92), paddingBottom: SPACING.md }]}>
-          <Text style={styles.composerLabel}>Message your nutrition coach</Text>
+          <Text style={styles.composerLabel}>{t('chat_composerLabel')}</Text>
           <TextInput
             style={styles.input}
-            placeholder="Ask about nutrition, food, or health..."
+            placeholder={t('chat_placeholder')}
             placeholderTextColor={COLORS.textMuted}
             value={inputText}
             onChangeText={setInputText}
@@ -149,7 +151,7 @@ export default function ChatScreen({ navigation }) {
             disabled={!inputText.trim()}
             accessibilityRole="button"
           >
-            <Text style={styles.sendButtonText}>Send</Text>
+            <Text style={styles.sendButtonText}>{t('common_send')}</Text>
           </TouchableOpacity>
         </View>
       </View>

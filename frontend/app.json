@@ -5,10 +5,11 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "platforms": ["ios", "android", "web"],
-    "splash": {
-      "backgroundColor": "#166534"
-    },
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "web": {
       "bundler": "metro"
     },
@@ -18,6 +19,14 @@
         {
           "photosPermission": "Allow NutriScan to access your photos to scan food labels.",
           "cameraPermission": "Allow NutriScan to use the camera to capture food labels."
+        }
+      ],
+      "expo-font",
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#166534"
         }
       ]
     ]

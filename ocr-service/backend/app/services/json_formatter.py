@@ -102,6 +102,9 @@ class JSONFormatter:
                 minerals=parsed_label.get("minerals", {}),
                 ingredients=parsed_label.get("ingredients", []),
                 allergens=parsed_label.get("allergens", []),
+                allergen_info=parsed_label.get("allergen_info"),
+                nutrition_basis=parsed_label.get("nutrition_basis"),
+                label_standard=parsed_label.get("label_standard"),
             )
 
         analysis_model = None

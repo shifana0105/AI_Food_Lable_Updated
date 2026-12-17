@@ -42,23 +42,58 @@ function SectionBadge({ section }) {
   );
 }
 
-const GENDERS = ['Male', 'Female', 'Other'];
-const GOALS = ['Weight Loss', 'Muscle Gain', 'Maintain Weight', 'General Health'];
-const DIET_PREFS = [
-  'Vegetarian', 'Vegan', 'Jain', 'Eggetarian', 'Non-Vegetarian',
-  'Pescatarian', 'Halal', 'Kosher', 'Keto', 'Paleo',
+// Stored values stay in English (they are sent to the backend and used
+// by the scoring rules); only what the user sees is translated.
+const GENDERS = [
+  { value: 'Male', key: 'gender_male' },
+  { value: 'Female', key: 'gender_female' },
+  { value: 'Other', key: 'gender_other' },
 ];
-const ALLERGY_OPTIONS = ['Peanuts', 'Dairy', 'Gluten', 'Soy', 'Eggs', 'Shellfish', 'Tree Nuts', 'Fish', 'Sesame'];
+const GOALS = [
+  { value: 'Weight Loss', key: 'goal_weightLoss' },
+  { value: 'Muscle Gain', key: 'goal_muscleGain' },
+  { value: 'Maintain Weight', key: 'goal_maintain' },
+  { value: 'General Health', key: 'goal_general' },
+];
+const DIET_PREFS = [
+  { value: 'Vegetarian', key: 'diet_vegetarian' },
+  { value: 'Vegan', key: 'diet_vegan' },
+  { value: 'Jain', key: 'diet_jain' },
+  { value: 'Eggetarian', key: 'diet_eggetarian' },
+  { value: 'Non-Vegetarian', key: 'diet_nonveg' },
+  { value: 'Pescatarian', key: 'diet_pescatarian' },
+  { value: 'Halal', key: 'diet_halal' },
+  { value: 'Kosher', key: 'diet_kosher' },
+  { value: 'Keto', key: 'diet_keto' },
+  { value: 'Paleo', key: 'diet_paleo' },
+];
+const ALLERGY_OPTIONS = [
+  { value: 'Peanuts', key: 'allergy_peanuts' },
+  { value: 'Dairy', key: 'allergy_dairy' },
+  { value: 'Gluten', key: 'allergy_gluten' },
+  { value: 'Soy', key: 'allergy_soy' },
+  { value: 'Eggs', key: 'allergy_eggs' },
+  { value: 'Shellfish', key: 'allergy_shellfish' },
+  { value: 'Tree Nuts', key: 'allergy_treeNuts' },
+  { value: 'Fish', key: 'allergy_fish' },
+  { value: 'Sesame', key: 'allergy_sesame' },
+];
 // Obesity is intentionally excluded — it's auto-derived from BMI
 // (see the BMI card below), matching how onboarding handles it.
 const DISEASE_OPTIONS = [
-  'Diabetes', 'Blood Pressure', 'High Cholesterol', 'Heart Disease',
-  'Kidney Disease', 'Thyroid', 'IBS', 'Lactose Intolerance',
+  { value: 'Diabetes', key: 'cond_diabetes' },
+  { value: 'Blood Pressure', key: 'cond_bp' },
+  { value: 'High Cholesterol', key: 'cond_cholesterol' },
+  { value: 'Heart Disease', key: 'cond_heart' },
+  { value: 'Kidney Disease', key: 'cond_kidney' },
+  { value: 'Thyroid', key: 'cond_thyroid' },
+  { value: 'IBS', key: 'cond_ibs' },
+  { value: 'Lactose Intolerance', key: 'cond_lactose' },
 ];
 const LIFE_STAGES = [
-  { value: 'none', label: 'Not applicable' },
-  { value: 'pregnant', label: 'Pregnant' },
-  { value: 'breastfeeding', label: 'Breastfeeding' },
+  { value: 'none', key: 'ls_none' },
+  { value: 'pregnant', key: 'ls_pregnant' },
+  { value: 'breastfeeding', key: 'ls_breastfeeding' },
 ];
 
 function computeBmi(heightCm, weightKg) {
@@ -69,13 +104,15 @@ function computeBmi(heightCm, weightKg) {
   return Math.round((w / (m * m)) * 10) / 10;
 }
 
+const BMI_LABEL_KEYS = {
+  underweight: 'bmi_underweight', normal: 'bmi_normal', overweight: 'bmi_overweight',
+  obese1: 'bmi_obese1', obese2: 'bmi_obese2', obese3: 'bmi_obese3',
+};
+
 function bmiCategoryInfo(bmi) {
   const category = classifyBMI(bmi);
   if (!category) return null;
-  const labels = {
-    underweight: 'Underweight', normal: 'Normal', overweight: 'Overweight',
-    obese1: 'Obese (Class I)', obese2: 'Obese (Class II)', obese3: 'Obese (Class III)',
-  };
+  const labels = BMI_LABEL_KEYS;
   const severity = bmiToSeverity(category);
   const colorMap = {
     null: { color: STATUS.info, bg: STATUS.infoBg }, // normal/underweight — no severity tier
@@ -206,28 +243,28 @@ export default function ProfileScreen() {
 
   const handleUpdatePassword = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
-      Alert.alert('Error', 'All password fields are required');
+      Alert.alert(t('profile_errorTitle'), t('profile_errFields'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      Alert.alert('Error', 'New passwords do not match');
+      Alert.alert(t('profile_errorTitle'), t('profile_errMismatch'));
       return;
     }
     if (newPassword.length < 6) {
-      Alert.alert('Error', 'New password must be at least 6 characters');
+      Alert.alert(t('profile_errorTitle'), t('profile_errShort'));
       return;
     }
 
     setUpdating(true);
     try {
       await updatePassword(currentPassword, newPassword);
-      Alert.alert('Success', 'Password updated successfully');
+      Alert.alert(t('profile_successTitle'), t('profile_okPassword'));
       setPasswordModalVisible(false);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (error) {
-      Alert.alert('Error', error.message);
+      Alert.alert(t('profile_errorTitle'), t('profile_errUpdate'));
     } finally {
       setUpdating(false);
     }
@@ -235,7 +272,7 @@ export default function ProfileScreen() {
 
   const handleUpdateEmail = async () => {
     if (!newEmail || !newEmail.includes('@')) {
-      Alert.alert('Error', 'Please enter a valid email address');
+      Alert.alert(t('profile_errorTitle'), t('profile_errEmail'));
       return;
     }
 
@@ -243,11 +280,11 @@ export default function ProfileScreen() {
     try {
       const result = await updateEmail(newEmail);
       setCurrentUser({ ...currentUser, email: result.email });
-      Alert.alert('Success', 'Email updated successfully');
+      Alert.alert(t('profile_successTitle'), t('profile_okEmail'));
       setEmailModalVisible(false);
       setNewEmail('');
     } catch (error) {
-      Alert.alert('Error', error.message);
+      Alert.alert(t('profile_errorTitle'), t('profile_errUpdate'));
     } finally {
       setUpdating(false);
     }
@@ -290,11 +327,11 @@ export default function ProfileScreen() {
       setSaved(true);
       setOffline(false);
     } catch (e) {
-      const msg = `Could not save profile: ${e.message}. Make sure the backend server is running.`;
+      const msg = t('profile_saveFailed');
       if (Platform.OS === 'web') {
         setOffline(true);
       } else {
-        Alert.alert('Save failed', msg);
+        Alert.alert(t('profile_saveFailedTitle'), msg);
       }
     } finally {
       setSaving(false);
@@ -313,72 +350,70 @@ export default function ProfileScreen() {
     <View style={styles.flex}>
       <ScrollView style={styles.flex} contentContainerStyle={styles.container}>
         <TouchableOpacity style={styles.menuButton} onPress={openMenu}>
-          <Text style={styles.menuButtonText}>Menu</Text>
+          <Text style={styles.menuButtonText}>{t('profile_menuButton')}</Text>
         </TouchableOpacity>
 
         {offline ? (
           <View style={styles.banner}>
-            <Text style={styles.bannerText}>
-              Backend unreachable. You can fill the form; saving requires the server at /api/profile.
-            </Text>
+            <Text style={styles.bannerText}>{t('profile_offline')}</Text>
           </View>
         ) : null}
         {saved ? (
           <View style={styles.bannerOk}>
-            <Text style={styles.bannerOkText}>Profile saved successfully.</Text>
+            <Text style={styles.bannerOkText}>{t('profile_saved')}</Text>
           </View>
         ) : null}
 
-        <Text style={styles.pageTitle}>Health Profile</Text>
-        <Text style={styles.pageSubtitle}>Review and update your personalized baseline.</Text>
+        <Text style={styles.pageTitle}>{t('profile_title')}</Text>
+        <Text style={styles.pageSubtitle}>{t('profile_subtitle')}</Text>
 
         {/* Personal Details Card */}
         <View style={[styles.bentoCard, { borderTopColor: SECTION_ACCENTS.personal.color, borderTopWidth: 3 }]}>
           <View style={styles.bentoTitleRow}>
             <SectionBadge section="personal" />
-            <Text style={styles.bentoTitle}>Personal Details</Text>
+            <Text style={styles.bentoTitle}>{t('profile_personalDetails')}</Text>
           </View>
           <View style={styles.rowInputs}>
             <View style={styles.inputHalf}>
-              <Text style={styles.label}>Age</Text>
+              <Text style={styles.label}>{t('profile_age')}</Text>
               <TextInput
                 style={styles.input}
                 value={age}
                 onChangeText={setAge}
                 keyboardType="numeric"
-                placeholder="e.g. 25"
+                placeholder={t('common_egValue', { value: '25' })}
                 placeholderTextColor={COLORS.textMuted}
               />
             </View>
             <View style={styles.inputHalf}>
-              <Text style={styles.label}>Gender</Text>
+              <Text style={styles.label}>{t('profile_gender')}</Text>
               <View style={styles.chipRow}>
                 {GENDERS.map((g) => (
-                  <Chip key={g} label={g} selected={gender === g} onPress={() => setGender(g)} />
+                  <Chip key={g.value} label={t(g.key)} selected={gender === g.value} onPress={() => setGender(g.value)} />
                 ))}
               </View>
             </View>
           </View>
           <View style={styles.rowInputs}>
             <View style={styles.inputHalf}>
-              <Text style={styles.label}>Height (cm)</Text>
+              <Text style={styles.label}>{t('profile_height')}</Text>
               <TextInput
                 style={styles.input}
                 value={height}
                 onChangeText={setHeight}
                 keyboardType="numeric"
-                placeholder="e.g. 170"
+                placeholder={t('common_egValue', { value: '170' })}
                 placeholderTextColor={COLORS.textMuted}
               />
             </View>
             <View style={styles.inputHalf}>
-              <Text style={styles.label}>Weight (kg)</Text>
+              <Text style={styles.label}>{t('profile_weight')}</Text>
               <TextInput
                 style={styles.input}
                 value={weight}
                 onChangeText={setWeight}
                 keyboardType="numeric"
-                placeholder="e.g. 65"
+                placeholder={t('common_egValue', { value: '65' })}
                 placeholderTextColor={COLORS.textMuted}
               />
             </View>
@@ -387,12 +422,12 @@ export default function ProfileScreen() {
           {/* BMI */}
           <View style={styles.bmiCard}>
             <View>
-              <Text style={styles.bmiLabel}>BMI (auto-calculated)</Text>
+              <Text style={styles.bmiLabel}>{t('profile_bmi')}</Text>
               <Text style={styles.bmiValue}>{bmi != null ? bmi : '--'}</Text>
             </View>
             {bmiInfo ? (
               <View style={[styles.bmiBadge, { backgroundColor: bmiInfo.bg }]}>
-                <Text style={[styles.bmiBadgeText, { color: bmiInfo.color }]}>{bmiInfo.label}</Text>
+                <Text style={[styles.bmiBadgeText, { color: bmiInfo.color }]}>{t(bmiInfo.label)}</Text>
               </View>
             ) : null}
           </View>
@@ -402,11 +437,11 @@ export default function ProfileScreen() {
         <View style={[styles.bentoCard, { borderTopColor: SECTION_ACCENTS.goals.color, borderTopWidth: 3 }]}>
           <View style={styles.bentoTitleRow}>
             <SectionBadge section="goals" />
-            <Text style={styles.bentoTitle}>Health Goals</Text>
+            <Text style={styles.bentoTitle}>{t('profile_healthGoals')}</Text>
           </View>
           <View style={styles.chipRow}>
             {GOALS.map((g) => (
-              <Chip key={g} label={g} selected={fitnessGoal === g} onPress={() => setFitnessGoal(g)} />
+              <Chip key={g.value} label={t(g.key)} selected={fitnessGoal === g.value} onPress={() => setFitnessGoal(g.value)} />
             ))}
           </View>
         </View>
@@ -415,15 +450,15 @@ export default function ProfileScreen() {
         <View style={[styles.bentoCard, { borderTopColor: SECTION_ACCENTS.diet.color, borderTopWidth: 3 }]}>
           <View style={styles.bentoTitleRow}>
             <SectionBadge section="diet" />
-            <Text style={styles.bentoTitle}>Dietary Preference</Text>
+            <Text style={styles.bentoTitle}>{t('profile_dietPref')}</Text>
           </View>
           <View style={styles.chipRow}>
             {DIET_PREFS.map((d) => (
               <Chip
-                key={d}
-                label={d}
-                selected={dietaryPreference === d}
-                onPress={() => setDietaryPreference(d)}
+                key={d.value}
+                label={t(d.key)}
+                selected={dietaryPreference === d.value}
+                onPress={() => setDietaryPreference(d.value)}
               />
             ))}
           </View>
@@ -433,17 +468,17 @@ export default function ProfileScreen() {
         <View style={[styles.bentoCard, { borderTopColor: SECTION_ACCENTS.allergies.color, borderTopWidth: 3 }]}>
           <View style={styles.bentoTitleRow}>
             <SectionBadge section="allergies" />
-            <Text style={styles.bentoTitle}>Allergies & Sensitivities</Text>
+            <Text style={styles.bentoTitle}>{t('profile_allergies')}</Text>
           </View>
-          <Text style={styles.sectionHint}>Select all that apply</Text>
+          <Text style={styles.sectionHint}>{t('profile_allergiesHint')}</Text>
           <View style={styles.chipRow}>
             {ALLERGY_OPTIONS.map((a) => (
               <Chip
-                key={a}
-                label={a}
+                key={a.value}
+                label={t(a.key)}
                 danger
-                selected={allergies.includes(a)}
-                onPress={() => setAllergies((prev) => toggle(prev, a))}
+                selected={allergies.includes(a.value)}
+                onPress={() => setAllergies((prev) => toggle(prev, a.value))}
               />
             ))}
           </View>
@@ -453,38 +488,35 @@ export default function ProfileScreen() {
         <View style={[styles.bentoCard, { borderTopColor: SECTION_ACCENTS.conditions.color, borderTopWidth: 3 }]}>
           <View style={styles.bentoTitleRow}>
             <SectionBadge section="conditions" />
-            <Text style={styles.bentoTitle}>Health Conditions</Text>
+            <Text style={styles.bentoTitle}>{t('profile_conditions')}</Text>
           </View>
-          <Text style={styles.sectionHint}>Used to flag risky ingredients on scanned labels</Text>
+          <Text style={styles.sectionHint}>{t('profile_conditionsHint')}</Text>
           <View style={styles.chipRow}>
             {DISEASE_OPTIONS.map((d) => (
               <Chip
-                key={d}
-                label={d}
+                key={d.value}
+                label={t(d.key)}
                 danger
-                selected={diseases.includes(d)}
-                onPress={() => setDiseases((prev) => toggle(prev, d))}
+                selected={diseases.includes(d.value)}
+                onPress={() => setDiseases((prev) => toggle(prev, d.value))}
               />
             ))}
           </View>
-          <Text style={styles.sectionHint}>
-            Detailed severity (HbA1c, blood pressure readings, CKD stage, etc.) is set up
-            during onboarding and preserved here — this just adds or removes which conditions apply.
-          </Text>
+          <Text style={styles.sectionHint}>{t('profile_conditionsNote')}</Text>
         </View>
 
         {/* Life Stage */}
         <View style={[styles.bentoCard, { borderTopColor: SECTION_ACCENTS.lifeStage.color, borderTopWidth: 3 }]}>
           <View style={styles.bentoTitleRow}>
             <SectionBadge section="lifeStage" />
-            <Text style={styles.bentoTitle}>Life Stage</Text>
+            <Text style={styles.bentoTitle}>{t('profile_lifeStage')}</Text>
           </View>
-          <Text style={styles.sectionHint}>Used to flag pregnancy/breastfeeding food-safety concerns</Text>
+          <Text style={styles.sectionHint}>{t('profile_lifeStageHint')}</Text>
           <View style={styles.chipRow}>
             {LIFE_STAGES.map((ls) => (
               <Chip
                 key={ls.value}
-                label={ls.label}
+                label={t(ls.key)}
                 selected={lifeStage === ls.value}
                 onPress={() => setLifeStage(ls.value)}
               />
@@ -501,7 +533,7 @@ export default function ProfileScreen() {
           {saving ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
-            <Text style={styles.saveButtonText}>Save Profile</Text>
+            <Text style={styles.saveButtonText}>{t('profile_save')}</Text>
           )}
         </TouchableOpacity>
       </ScrollView>
@@ -520,8 +552,8 @@ export default function ProfileScreen() {
             
             {currentUser && (
               <View style={styles.userInfo}>
-                <Text style={styles.userName}>{currentUser.name || 'User'}</Text>
-                <Text style={styles.userEmail}>{currentUser.email || 'No email'}</Text>
+                <Text style={styles.userName}>{currentUser.name || t('profile_user')}</Text>
+                <Text style={styles.userEmail}>{currentUser.email || t('profile_noEmail')}</Text>
               </View>
             )}
             
@@ -599,35 +631,35 @@ export default function ProfileScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Change Password</Text>
+            <Text style={styles.modalTitle}>{t('profile_changePassword')}</Text>
             
-            <Text style={styles.modalLabel}>Current Password</Text>
+            <Text style={styles.modalLabel}>{t('profile_currentPassword')}</Text>
             <TextInput
               style={styles.modalInput}
               value={currentPassword}
               onChangeText={setCurrentPassword}
               secureTextEntry
-              placeholder="Enter current password"
+              placeholder={t('profile_enterCurrent')}
               placeholderTextColor={COLORS.textMuted}
             />
             
-            <Text style={styles.modalLabel}>New Password</Text>
+            <Text style={styles.modalLabel}>{t('profile_newPassword')}</Text>
             <TextInput
               style={styles.modalInput}
               value={newPassword}
               onChangeText={setNewPassword}
               secureTextEntry
-              placeholder="Enter new password"
+              placeholder={t('profile_enterNew')}
               placeholderTextColor={COLORS.textMuted}
             />
             
-            <Text style={styles.modalLabel}>Confirm New Password</Text>
+            <Text style={styles.modalLabel}>{t('profile_confirmPassword')}</Text>
             <TextInput
               style={styles.modalInput}
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               secureTextEntry
-              placeholder="Confirm new password"
+              placeholder={t('profile_confirmNew')}
               placeholderTextColor={COLORS.textMuted}
             />
             
@@ -641,7 +673,7 @@ export default function ProfileScreen() {
                   setConfirmPassword('');
                 }}
               >
-                <Text style={styles.cancelButtonText}>Cancel</Text>
+                <Text style={styles.cancelButtonText}>{t('common_cancel')}</Text>
               </TouchableOpacity>
               
               <TouchableOpacity
@@ -652,7 +684,7 @@ export default function ProfileScreen() {
                 {updating ? (
                   <ActivityIndicator color={COLORS.white} />
                 ) : (
-                  <Text style={styles.confirmButtonText}>Update</Text>
+                  <Text style={styles.confirmButtonText}>{t('common_update')}</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -669,18 +701,18 @@ export default function ProfileScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Update Email</Text>
+            <Text style={styles.modalTitle}>{t('profile_updateEmail')}</Text>
             
-            <Text style={styles.modalLabel}>Current Email</Text>
-            <Text style={styles.currentEmail}>{currentUser?.email || 'No email set'}</Text>
+            <Text style={styles.modalLabel}>{t('profile_currentEmail')}</Text>
+            <Text style={styles.currentEmail}>{currentUser?.email || t('profile_noEmailSet')}</Text>
             
-            <Text style={styles.modalLabel}>New Email</Text>
+            <Text style={styles.modalLabel}>{t('profile_newEmail')}</Text>
             <TextInput
               style={styles.modalInput}
               value={newEmail}
               onChangeText={setNewEmail}
               keyboardType="email-address"
-              placeholder="Enter new email"
+              placeholder={t('profile_enterNewEmail')}
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="none"
             />
@@ -693,7 +725,7 @@ export default function ProfileScreen() {
                   setNewEmail('');
                 }}
               >
-                <Text style={styles.cancelButtonText}>Cancel</Text>
+                <Text style={styles.cancelButtonText}>{t('common_cancel')}</Text>
               </TouchableOpacity>
               
               <TouchableOpacity
@@ -704,7 +736,7 @@ export default function ProfileScreen() {
                 {updating ? (
                   <ActivityIndicator color={COLORS.white} />
                 ) : (
-                  <Text style={styles.confirmButtonText}>Update</Text>
+                  <Text style={styles.confirmButtonText}>{t('common_update')}</Text>
                 )}
               </TouchableOpacity>
             </View>

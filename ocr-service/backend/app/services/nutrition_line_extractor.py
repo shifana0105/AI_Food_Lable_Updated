@@ -14,6 +14,16 @@ class NutritionLineExtractor:
     - Remove allergens
     """
 
+    # A line that is only a mass/energy amount, e.g. "14 g", "467 kcal".
+    # Such lines belong to the preceding label-only line when OCR splits a
+    # table row across two lines.
+    _VALUE_LINE_RE = re.compile(
+        r"^\s*(?:[<>≤≥~≈]\s*)?\d+(?:[.,]\d+)?\s*(?:kcal?|kj|g|mg|mcg)\s*$",
+        re.I,
+    )
+
+    _PERCENT_TOKEN_RE = re.compile(r"\b\d+(?:[.,]\d+)?\s*%")
+
     def __init__(self):
 
         self.nutrition_keywords = [
@@ -21,29 +31,48 @@ class NutritionLineExtractor:
             "serving",
             "calories",
             "energy",
+            "energie",
+            "énergie",
 
             "fat",
+            "matieres",
+            "matières",
+            "atiere",
+            "graisse",
+            "qrasse",
+            "rasse",
             "saturated",
             "saturates",
+            "sature",
+            "saturée",
             "trans",
 
             "cholesterol",
             "sodium",
+            "sel",
 
             "carbohydrate",
             "carbohydrates",
+            "glucide",
+            "lucide",
+            "ucides",
 
             "fiber",
             "fibre",
+            "alimentaire",
 
             "sugars",
             "sugar",
+            "sucre",
             # Added-sugar OCR variants: "of whichAdded 30g", "of which added"
             "added",
             "of which",
             "includes",
 
             "protein",
+            "proteine",
+            "protéine",
+            "dont",
 
             "salt",
             "kcal",
@@ -114,6 +143,7 @@ class NutritionLineExtractor:
         lines = text.split("\n")
 
         nutrition_lines = []
+        pending_value = False
 
         for line in lines:
 
@@ -141,6 +171,14 @@ class NutritionLineExtractor:
 
             if self.contains_keyword(line):
                 nutrition_lines.append(line)
+                # Does this line already carry its own amount (ignoring
+                # percent-DV tokens)? If not, a bare value line directly
+                # below it may be its OCR-split value.
+                without_pct = self._PERCENT_TOKEN_RE.sub("", line)
+                pending_value = not bool(self._VALUE_LINE_RE.match(without_pct))
+            elif pending_value and self._VALUE_LINE_RE.match(line):
+                nutrition_lines.append(line)
+                pending_value = False
 
         return nutrition_lines
 

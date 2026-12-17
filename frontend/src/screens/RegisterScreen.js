@@ -16,6 +16,11 @@ import {
 
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n';
+import AuthForm from '../components/AuthForm';
+import PasswordToggle from '../components/PasswordToggle';
+import LanguageButton from '../components/LanguageButton';
+import { setInputName, readInputValue } from '../utils/webInput';
+import { offerToSavePassword } from '../utils/passwordManager';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 
 export default function RegisterScreen({ navigation }) {
@@ -30,9 +35,40 @@ export default function RegisterScreen({ navigation }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
+  const [confirmFocused, setConfirmFocused] = useState(false);
+
+  // The web form and its inputs, so the browser sees one sign-up form and
+  // can offer to save the new account.
+  const formRef = useRef(null);
+  const nameRef = useRef(null);
+  const emailRef = useRef(null);
+  const passwordRef = useRef(null);
+  const confirmRef = useRef(null);
+  // The navigation stack can keep more than one copy of this screen
+  // mounted, so the HTML ids carry a per-instance suffix. Duplicate ids
+  // would make the browser pick the wrong field.
+  const uid = useRef(`register-${Math.random().toString(36).slice(2, 9)}`).current;
+  const nameId = `${uid}-name`;
+  const emailId = `${uid}-email`;
+  const passwordId = `${uid}-password`;
+  const confirmId = `${uid}-confirm`;
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
+
+  // Stable HTML names, so a password manager can recognise the new
+  // username and password pair on this form. Runs after every render:
+  // showing or hiding a password replaces the input element, which drops
+  // the names.
+  useEffect(() => {
+    setInputName(nameId, 'name');
+    setInputName(emailId, 'email');
+    setInputName(passwordId, 'new-password');
+    setInputName(confirmId, 'confirm-password');
+  });
 
   useEffect(() => {
     const shouldUseNativeDriver = Platform.OS !== 'web';
@@ -51,13 +87,43 @@ export default function RegisterScreen({ navigation }) {
     ]).start();
   }, [fadeAnim, slideAnim]);
 
+  // Read what the browser actually put in the fields: autofill can fill
+  // them without firing React's change handler.
+  function currentValues() {
+    const domName = readInputValue(nameRef, name);
+    const domEmail = readInputValue(emailRef, email);
+    const domPassword = readInputValue(passwordRef, password);
+    const domConfirm = readInputValue(confirmRef, confirmPassword);
+    if (domName !== name) setName(domName);
+    if (domEmail !== email) setEmail(domEmail);
+    if (domPassword !== password) setPassword(domPassword);
+    if (domConfirm !== confirmPassword) setConfirmPassword(domConfirm);
+    return { name: domName, email: domEmail, password: domPassword, confirmPassword: domConfirm };
+  }
+
+  function handleSubmit(event) {
+    if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    handleRegister();
+  }
+
+  function submitForm() {
+    if (Platform.OS === 'web' && formRef.current && formRef.current.requestSubmit) {
+      // A real form submit is what lets the browser offer to save the
+      // new account with its own password prompt.
+      formRef.current.requestSubmit();
+      return;
+    }
+    handleRegister();
+  }
+
   async function handleRegister() {
     setError('');
 
-    const cleanName = name.trim();
-    const cleanEmail = email.trim().toLowerCase();
+    const values = currentValues();
+    const cleanName = values.name.trim();
+    const cleanEmail = values.email.trim().toLowerCase();
 
-    if (!cleanName || !cleanEmail || !password) {
+    if (!cleanName || !cleanEmail || !values.password) {
       setError(t('register_errFields'));
       return;
     }
@@ -66,20 +132,23 @@ export default function RegisterScreen({ navigation }) {
       setError(t('register_errEmail'));
       return;
     }
-    if (password.length < 6) {
+    if (values.password.length < 6) {
       setError(t('register_errShort'));
       return;
     }
-    if (password !== confirmPassword) {
+    if (values.password !== values.confirmPassword) {
       setError(t('register_errMismatch'));
       return;
     }
 
     setSubmitting(true);
     try {
-      await register(cleanName, cleanEmail, password);
+      await register(cleanName, cleanEmail, values.password);
+      // Ask the browser's password manager to offer saving this account.
+      // The browser shows its own prompt; nothing is stored by the app.
+      offerToSavePassword({ email: cleanEmail, password: values.password, name: cleanName });
     } catch (e) {
-      setError(e.message || t('register_errGeneric'));
+      setError(t('register_errGeneric'));
     } finally {
       setSubmitting(false);
     }
@@ -87,8 +156,11 @@ export default function RegisterScreen({ navigation }) {
 
   const form = (
     <Animated.View style={[styles.formWrap, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
-      <View style={styles.brandMark}>
-        <Text style={styles.brandMarkText}>NUTRISCAN</Text>
+      <View style={styles.topRow}>
+        <View style={styles.brandMark}>
+          <Text style={styles.brandMarkText}>NUTRISCAN</Text>
+        </View>
+        <LanguageButton onPress={() => navigation.navigate('LanguageChange', { from: 'Register' })} />
       </View>
 
       <View style={styles.header}>
@@ -96,22 +168,27 @@ export default function RegisterScreen({ navigation }) {
         <Text style={styles.subtitle}>{t('register_subtitle')}</Text>
       </View>
 
-      <View style={styles.form}>
+      <AuthForm formRef={formRef} onSubmit={handleSubmit}>
         <View style={styles.field}>
           <Text style={styles.label}>{t('register_name')}</Text>
           <TextInput
+            ref={nameRef}
+            nativeID={nameId}
             style={styles.input}
             value={name}
             onChangeText={setName}
             placeholder={t('register_namePlaceholder')}
             placeholderTextColor={COLORS.outline}
             autoComplete="name"
+            accessibilityLabel={t('register_name')}
           />
         </View>
 
         <View style={styles.field}>
           <Text style={styles.label}>{t('login_email')}</Text>
           <TextInput
+            ref={emailRef}
+            nativeID={emailId}
             style={styles.input}
             value={email}
             onChangeText={setEmail}
@@ -119,41 +196,77 @@ export default function RegisterScreen({ navigation }) {
             placeholderTextColor={COLORS.outline}
             keyboardType="email-address"
             autoCapitalize="none"
-            autoComplete="email"
+            autoCorrect={false}
+            textContentType="username"
+            autoComplete="username"
+            accessibilityLabel={t('login_email')}
           />
         </View>
 
         <View style={styles.field}>
           <Text style={styles.label}>{t('login_password')}</Text>
-          <TextInput
-            style={styles.input}
-            value={password}
-            onChangeText={setPassword}
-            placeholder={t('register_passwordPlaceholder')}
-            placeholderTextColor={COLORS.outline}
-            secureTextEntry
-            autoComplete="new-password"
-          />
+          <View style={[styles.inputWrap, passwordFocused && styles.inputWrapFocused]}>
+            <TextInput
+              ref={passwordRef}
+              nativeID={passwordId}
+              style={[styles.input, styles.inputInner]}
+              value={password}
+              onChangeText={setPassword}
+              placeholder={t('register_passwordPlaceholder')}
+              placeholderTextColor={COLORS.outline}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
+              textContentType="newPassword"
+              autoComplete="new-password"
+              accessibilityLabel={t('login_password')}
+              enterKeyHint="next"
+              onFocus={() => setPasswordFocused(true)}
+              onBlur={() => setPasswordFocused(false)}
+              onSubmitEditing={() => confirmRef.current?.focus?.()}
+            />
+            <View style={styles.toggleWrap}>
+              <PasswordToggle visible={showPassword} onPress={() => setShowPassword((v) => !v)} />
+            </View>
+          </View>
         </View>
 
         <View style={styles.field}>
           <Text style={styles.label}>{t('register_confirm')}</Text>
-          <TextInput
-            style={styles.input}
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            placeholder={t('register_repeatPlaceholder')}
-            placeholderTextColor={COLORS.outline}
-            secureTextEntry
-            autoComplete="new-password"
-          />
+          <View style={[styles.inputWrap, confirmFocused && styles.inputWrapFocused]}>
+            <TextInput
+              ref={confirmRef}
+              nativeID={confirmId}
+              style={[styles.input, styles.inputInner]}
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              placeholder={t('register_repeatPlaceholder')}
+              placeholderTextColor={COLORS.outline}
+              secureTextEntry={!showConfirmPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
+              textContentType="newPassword"
+              autoComplete="new-password"
+              accessibilityLabel={t('register_confirm')}
+              enterKeyHint="go"
+              onFocus={() => setConfirmFocused(true)}
+              onBlur={() => setConfirmFocused(false)}
+              onSubmitEditing={submitForm}
+            />
+            <View style={styles.toggleWrap}>
+              <PasswordToggle
+                visible={showConfirmPassword}
+                onPress={() => setShowConfirmPassword((v) => !v)}
+              />
+            </View>
+          </View>
         </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         <TouchableOpacity
           style={[styles.button, submitting && styles.buttonDisabled]}
-          onPress={handleRegister}
+          onPress={submitForm}
           disabled={submitting}
           accessibilityRole="button"
         >
@@ -163,7 +276,13 @@ export default function RegisterScreen({ navigation }) {
             <Text style={styles.buttonText}>{t('register_button')}</Text>
           )}
         </TouchableOpacity>
-      </View>
+
+        {/* Invisible real submit control, so Enter and the button both
+            submit the form the way a browser password manager expects. */}
+        {Platform.OS === 'web' ? (
+          <input type="submit" value="" tabIndex={-1} aria-hidden="true" style={{ display: 'none' }} />
+        ) : null}
+      </AuthForm>
 
       <View style={styles.footer}>
         <Text style={styles.footerText}>{t('register_haveAccount')}</Text>
@@ -306,8 +425,15 @@ const styles = StyleSheet.create({
     width: '100%',
     padding: SPACING.xl,
   },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    width: '100%',
+  },
   brandMark: {
-    alignSelf: 'center',
+    alignItems: 'center',
   },
   brandMarkText: {
     fontSize: 12,
@@ -357,6 +483,32 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     width: '100%',
     fontFamily: FONT_FAMILIES.body,
+  },
+  inputWrap: {
+    position: 'relative',
+    backgroundColor: COLORS.surfaceContainer,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
+    width: '100%',
+  },
+  inputWrapFocused: {
+    borderColor: COLORS.secondary,
+  },
+  inputInner: {
+    width: '100%',
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    paddingHorizontal: SPACING.md,
+    paddingRight: 52,
+  },
+  toggleWrap: {
+    position: 'absolute',
+    right: 6,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   error: {
     color: COLORS.error,
