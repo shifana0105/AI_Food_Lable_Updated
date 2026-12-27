@@ -4,36 +4,24 @@
  * Takes the user's full health profile — age, life stage, health goal,
  * diet style, allergies, and each health condition's SEVERITY (not
  * just its presence) — and a scan result, and produces a 0-100 score
- * for how well THIS product fits THIS person, with plain-English
- * reasons for every point gained or lost, AND the exact point value
- * of each factor (used to build the "Why This Differs For You"
- * itemized breakdown on the Result screen).
+ * for how well THIS product fits THIS person, with a reason for every
+ * point gained or lost, AND the exact point value of each factor.
+ *
+ * Every reason is returned as a translation KEY plus its variables
+ * (`{ key, vars }`), never as fixed English text, so the interface can
+ * show it in the selected language. `text` is still provided in
+ * English for the NutriBot context sent to the backend.
  *
  * Fully deterministic and rule-based (no ML, no hidden weights).
  * Condition severity comes from clinicalThresholds.js, which is built
  * on standard AHA/ADA/NCEP/WHO reference ranges — see that file for
  * sources. A condition's penalty scales with its severity tier via
- * SEVERITY_WEIGHT (mild x1.0, moderate x1.5, severe x2.2), so two
- * users with the same condition but different severity get
- * meaningfully different scores, not the same flat penalty.
+ * SEVERITY_WEIGHT (mild x1.0, moderate x1.5, severe x2.2).
  */
 
 import { SEVERITY_WEIGHT, CHILD_AGE_CUTOFF, SENIOR_AGE_CUTOFF } from './clinicalThresholds';
-
-// FDA's 9 major food allergens (FALCPA 2004 + sesame added by the
-// FASTER Act, effective Jan 1 2023): milk, eggs, fish, crustacean
-// shellfish, tree nuts, peanuts, wheat, soybeans, sesame.
-const ALLERGEN_ALIASES = {
-  Peanuts: ['peanut'],
-  'Tree Nuts': ['tree nut', 'almond', 'walnut', 'cashew', 'pistachio', 'hazelnut', 'pecan', 'macadamia'],
-  Dairy: ['milk', 'dairy', 'cheese', 'butter', 'cream', 'whey', 'casein', 'lactose', 'yogurt', 'ghee'],
-  Gluten: ['wheat', 'gluten', 'barley', 'rye', 'malt'],
-  Soy: ['soy', 'soya'],
-  Shellfish: ['shrimp', 'prawn', 'crab', 'lobster', 'shellfish', 'mollusc', 'mollusk'],
-  Eggs: ['egg'],
-  Fish: ['fish', 'anchovy', 'tuna', 'salmon', 'cod', 'sardine'],
-  Sesame: ['sesame', 'tahini'],
-};
+import { aliasesForAllergy, textMentionsAlias } from './allergenMatch';
+import { translate } from '../i18n';
 
 const VEGAN_CONFLICT_KEYWORDS = [
   'milk', 'dairy', 'cheese', 'butter', 'cream', 'whey', 'casein', 'ghee', 'honey',
@@ -55,19 +43,27 @@ const FODMAP_KEYWORDS = [
   'xylitol', 'inulin', 'chicory root', 'onion powder', 'garlic powder', 'honey',
 ];
 
-// Phosphate additives are a specific concern for chronic kidney disease
-// (they're highly bioavailable and commonly hidden in processed food).
+// Phosphate additives are a specific concern for chronic kidney disease.
 const PHOSPHATE_ADDITIVE_KEYWORDS = ['phosphate', 'phosphoric acid'];
 
-// CDC/FDA pregnancy food-safety guidance: avoid unpasteurized dairy and
-// deli/processed meats (listeria risk), high-mercury fish, and alcohol.
+// CDC/FDA pregnancy food-safety guidance.
 const PREGNANCY_UNSAFE_KEYWORDS = ['unpasteurized', 'raw milk'];
 const PREGNANCY_DELI_KEYWORDS = ['deli meat', 'hot dog', 'lunch meat', 'cold cut'];
 const PREGNANCY_HIGH_MERCURY_FISH = ['shark', 'swordfish', 'king mackerel', 'tilefish', 'bigeye tuna'];
 const PREGNANCY_ALCOHOL_KEYWORDS = ['alcohol', 'wine', 'beer', 'rum', 'whiskey', 'vodka'];
 
-// Human-readable category labels used by the "Why This Differs For
-// You" breakdown on the Result screen.
+// Translation keys for the "Why This Differs For You" category tags.
+export const FACTOR_CATEGORY_KEYS = {
+  allergy: 'cat_allergy',
+  condition: 'cat_condition',
+  lifestage: 'cat_lifestage',
+  goal: 'cat_goal',
+  age: 'cat_age',
+  diet: 'cat_diet',
+};
+
+// Kept for backwards compatibility with anything still importing the
+// old English map; the screens use FACTOR_CATEGORY_KEYS instead.
 export const FACTOR_CATEGORY_LABELS = {
   allergy: 'Allergy Safety',
   condition: 'Health Condition',
@@ -77,24 +73,41 @@ export const FACTOR_CATEGORY_LABELS = {
   diet: 'Diet Preference',
 };
 
+/** Level keys — the screens translate these. */
+export const MATCH_LEVEL_KEYS = {
+  'Not Safe For You': 'level_notSafe',
+  'Excellent Match': 'level_excellent',
+  'Good Match': 'level_good',
+  'Fair Match': 'level_fair',
+  'Poor Match': 'level_poor',
+  'Not Recommended': 'level_notRecommended',
+  Unavailable: 'level_unavailable',
+};
+
 function textIncludesAny(text, keywords) {
   const lower = (text || '').toLowerCase();
   return keywords.filter((kw) => lower.includes(kw));
 }
 
+// A nutrient that was not detected is `null`/`undefined`/`NaN`.
+// Missing values are NEVER treated as 0: a rule that needs a nutrient
+// is skipped when that nutrient is unknown.
+function hasNum(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
 function num(value) {
-  return typeof value === 'number' && !Number.isNaN(value) ? value : 0;
+  return hasNum(value) ? value : 0;
 }
 
 /**
- * @param {object} profile - result of getProfile(), including the
- *   richer conditionDetails map and lifeStage described in
- *   OnboardingScreen.js.
+ * @param {object} profile - result of getProfile().
  * @param {object} result - scan result from uploadFoodLabel().
  * @returns {{
  *   score:number, level:string, unsafe:boolean,
- *   positives:string[], negatives:string[],
- *   factors: Array<{text:string, points:number, category:string, sentiment:'positive'|'negative'}>
+ *   positives:Array<{key:string,vars?:object,text:string}>,
+ *   negatives:Array<{key:string,vars?:object,text:string}>,
+ *   factors: Array<{key:string,vars?:object,text:string,points:number,category:string,sentiment:string}>
  * }}
  */
 export function computePersonalizedMatch(profile, result) {
@@ -107,13 +120,18 @@ export function computePersonalizedMatch(profile, result) {
   const ingredientsText = (parsed.ingredients || []).join(', ');
   const productAllergens = (parsed.allergens || []).join(', ').toLowerCase();
 
-  const energy = num(features.energy_100g);
-  const fat = num(features.fat_100g);
-  const satFat = num(features['saturated-fat_100g']);
-  const sugars = num(features.sugars_100g);
-  const fiber = num(features.fiber_100g);
-  const protein = num(features.proteins_100g);
-  const sodium = num(features.sodium_100g);
+  const energy = hasNum(features.energy_100g) ? features.energy_100g : null;
+  const fat = hasNum(features.fat_100g) ? features.fat_100g : null;
+  const satFat = hasNum(features['saturated-fat_100g']) ? features['saturated-fat_100g'] : null;
+  const sugars = hasNum(features.sugars_100g) ? features.sugars_100g : null;
+  const fiber = hasNum(features.fiber_100g) ? features.fiber_100g : null;
+  const protein = hasNum(features.proteins_100g) ? features.proteins_100g : null;
+  const sodium = hasNum(features.sodium_100g) ? features.sodium_100g : null;
+  const transFat = hasNum(features['trans-fat_100g']) ? features['trans-fat_100g'] : null;
+  const carbs = hasNum(features.carbohydrates_100g) ? features.carbohydrates_100g : null;
+  const addedSugar = hasNum(features.added_sugars_100g) ? features.added_sugars_100g : null;
+  const knownNutrientCount = [energy, fat, satFat, sugars, fiber, protein, sodium, transFat, carbs]
+    .filter((v) => v != null).length;
 
   let score = 100;
   const positives = [];
@@ -121,135 +139,167 @@ export function computePersonalizedMatch(profile, result) {
   const factors = [];
   let unsafe = false;
 
-  // points should always be given as a positive magnitude; sentiment
-  // controls whether it's applied as +points or -points to the score
-  // and whether it's logged as a positive or negative factor.
-  function applyFactor(text, points, category, sentiment) {
+  // points are always a positive magnitude; sentiment decides whether
+  // they are added or subtracted.
+  function applyFactor(key, vars, points, category, sentiment) {
     const signedPoints = sentiment === 'positive' ? Math.abs(points) : -Math.abs(points);
     score += signedPoints;
-    factors.push({ text, points: signedPoints, category, sentiment });
-    if (sentiment === 'positive') positives.push(text);
-    else negatives.push(text);
+    const text = translate('en', key, vars);
+    const reason = { key, vars: vars || {}, text };
+    factors.push({ ...reason, points: signedPoints, category, sentiment });
+    if (sentiment === 'positive') positives.push(reason);
+    else negatives.push(reason);
   }
 
   // ---- 1. Allergy safety (dominates everything else) ----
+  // Use the structured allergen assessment when present so an explicit
+  // ingredient/Contains match is kept separate from a may-contain /
+  // cross-contact warning.
+  const allergenInfo = parsed.allergen_info || null;
+  const positiveAllergens = allergenInfo
+    ? [...(allergenInfo.declared || []), ...(allergenInfo.from_ingredients || [])]
+    : (parsed.allergens || []);
+  const mayContainAllergens = allergenInfo ? (allergenInfo.may_contain || []) : [];
   const userAllergies = profile.allergies || [];
   const matchedAllergens = [];
+  const matchedMayContain = [];
   userAllergies.forEach((allergy) => {
-    const aliases = ALLERGEN_ALIASES[allergy] || [allergy.toLowerCase()];
-    const foundInDeclared = aliases.some((alias) => productAllergens.includes(alias));
-    const foundInIngredients = aliases.some((alias) => ingredientsText.toLowerCase().includes(alias));
+    const aliases = aliasesForAllergy(allergy);
+    const foundInDeclared = aliases.some((alias) =>
+      positiveAllergens.some((a) => {
+        const low = String(a).toLowerCase();
+        return low.includes(alias) || textMentionsAlias(low, alias);
+      })
+    );
+    const foundInIngredients = aliases.some((alias) =>
+      textMentionsAlias(ingredientsText, alias)
+    );
+    const foundInAdvisory = aliases.some((alias) =>
+      mayContainAllergens.some((a) => {
+        const low = String(a).toLowerCase();
+        return low.includes(alias) || textMentionsAlias(low, alias);
+      })
+    );
     if (foundInDeclared || foundInIngredients) {
       matchedAllergens.push(allergy);
+    } else if (foundInAdvisory) {
+      matchedMayContain.push(allergy);
     }
   });
-  if (matchedAllergens.length > 0) {
+  if (matchedAllergens.length > 0 || matchedMayContain.length > 0) {
     unsafe = true;
     const capPoints = score - Math.min(score, 12);
     score = Math.min(score, 12);
-    matchedAllergens.forEach((a, i) => {
-      const text = `Contains ${a} — you flagged this as an allergy`;
-      negatives.push(text);
-      factors.push({ text, points: i === 0 ? -Math.round(capPoints) : 0, category: 'allergy', sentiment: 'negative' });
+    let remaining = Math.round(capPoints);
+    matchedAllergens.forEach((a) => {
+      const key = 'r_allergy_contains';
+      const text = translate('en', key, { allergen: a });
+      negatives.push({ key, vars: { allergen: a }, text });
+      factors.push({ key, vars: { allergen: a }, text, points: -remaining, category: 'allergy', sentiment: 'negative' });
+      remaining = 0;
+    });
+    matchedMayContain.forEach((a) => {
+      const key = 'r_allergy_mayContain';
+      const text = translate('en', key, { allergen: a });
+      negatives.push({ key, vars: { allergen: a }, text });
+      factors.push({ key, vars: { allergen: a }, text, points: -remaining, category: 'allergy', sentiment: 'negative' });
+      remaining = 0;
     });
   }
 
   // ---- 2. Lactose intolerance (softer than a true dairy allergy) ----
   const conditions = profile.diseases || [];
   if (conditions.includes('Lactose Intolerance') && textIncludesAny(ingredientsText, ['milk', 'dairy', 'cream', 'whey', 'lactose']).length) {
-    applyFactor('Contains dairy — you noted lactose intolerance', 12, 'condition', 'negative');
+    applyFactor('r_lactose_dairy', null, 12, 'condition', 'negative');
   }
 
   // ---- 3. Health condition penalties, scaled by severity ----
   const details = profile.conditionDetails || {};
   const weightFor = (name) => SEVERITY_WEIGHT[details[name]?.severity] ?? SEVERITY_WEIGHT.moderate;
 
-  if (conditions.includes('Diabetes')) {
+  if (conditions.includes('Diabetes') && sugars != null) {
     const w = weightFor('Diabetes');
     if (sugars > 22.5) {
-      applyFactor('Very high sugar — a concern with diabetes', Math.round(20 * w), 'condition', 'negative');
+      applyFactor('r_diabetes_very_high_sugar', null, Math.round(20 * w), 'condition', 'negative');
     } else if (sugars > 5) {
-      applyFactor('Moderate sugar — monitor with diabetes', Math.round(8 * w), 'condition', 'negative');
+      applyFactor('r_diabetes_moderate_sugar', null, Math.round(8 * w), 'condition', 'negative');
     } else {
-      applyFactor('Low sugar — diabetes-friendly', 6, 'condition', 'positive');
+      applyFactor('r_diabetes_low_sugar', null, 6, 'condition', 'positive');
     }
   }
-  if (conditions.includes('Blood Pressure')) {
+  if (conditions.includes('Blood Pressure') && sodium != null) {
     const w = weightFor('Blood Pressure');
     if (sodium > 1.2) {
-      applyFactor('High sodium — a concern with blood pressure', Math.round(20 * w), 'condition', 'negative');
+      applyFactor('r_bp_high_sodium', null, Math.round(20 * w), 'condition', 'negative');
     } else if (sodium > 0.3) {
-      applyFactor('Moderate sodium — monitor with blood pressure', Math.round(8 * w), 'condition', 'negative');
+      applyFactor('r_bp_moderate_sodium', null, Math.round(8 * w), 'condition', 'negative');
     } else {
-      applyFactor('Low sodium — blood-pressure-friendly', 6, 'condition', 'positive');
+      applyFactor('r_bp_low_sodium', null, 6, 'condition', 'positive');
     }
   }
-  if (conditions.includes('High Cholesterol')) {
+  if (conditions.includes('High Cholesterol') && satFat != null) {
     const w = weightFor('High Cholesterol');
     if (satFat > 5) {
-      applyFactor('Very high saturated fat — a concern with high cholesterol', Math.round(20 * w), 'condition', 'negative');
+      applyFactor('r_chol_very_high_satfat', null, Math.round(20 * w), 'condition', 'negative');
     } else if (satFat > 1.5) {
-      applyFactor('Moderate saturated fat — monitor with high cholesterol', Math.round(8 * w), 'condition', 'negative');
+      applyFactor('r_chol_moderate_satfat', null, Math.round(8 * w), 'condition', 'negative');
     } else {
-      applyFactor('Low saturated fat — heart-friendly', 6, 'condition', 'positive');
+      applyFactor('r_chol_low_satfat', null, 6, 'condition', 'positive');
     }
   }
   if (conditions.includes('Heart Disease')) {
     const w = weightFor('Heart Disease');
-    const transFat = num(features['trans-fat_100g']);
-    if (transFat > 0) {
-      applyFactor('Contains trans fat — best avoided with heart disease', Math.round(25 * w), 'condition', 'negative');
+    if (transFat != null && transFat > 0) {
+      applyFactor('r_heart_transfat', null, Math.round(25 * w), 'condition', 'negative');
     }
-    if (sodium > 0.3) {
-      applyFactor('Sodium may be too high for a heart-healthy diet', Math.round(12 * w), 'condition', 'negative');
+    if (sodium != null && sodium > 0.3) {
+      applyFactor('r_heart_sodium', null, Math.round(12 * w), 'condition', 'negative');
     }
-    if (satFat > 1.5) {
-      applyFactor('Saturated fat may be too high for a heart-healthy diet', Math.round(10 * w), 'condition', 'negative');
+    if (satFat != null && satFat > 1.5) {
+      applyFactor('r_heart_satfat', null, Math.round(10 * w), 'condition', 'negative');
     }
   }
   if (conditions.includes('Kidney Disease')) {
     const w = weightFor('Kidney Disease');
-    if (sodium > 0.3) {
-      applyFactor('Sodium may be too high for kidney disease', Math.round(15 * w), 'condition', 'negative');
+    if (sodium != null && sodium > 0.3) {
+      applyFactor('r_kidney_sodium', null, Math.round(15 * w), 'condition', 'negative');
     }
     const phosphateHit = textIncludesAny(ingredientsText, PHOSPHATE_ADDITIVE_KEYWORDS);
     if (phosphateHit.length) {
-      applyFactor('Contains phosphate additives — a common concern with kidney disease', Math.round(15 * w), 'condition', 'negative');
+      applyFactor('r_kidney_phosphate', null, Math.round(15 * w), 'condition', 'negative');
     }
     // Later CKD stages typically call for LOWER protein intake, the
-    // opposite of a muscle-gain goal — flag the conflict rather than
-    // silently rewarding high protein as the goal-alignment rule below would.
-    if (details['Kidney Disease']?.severity === 'severe' && protein > 15) {
-      applyFactor('High protein — may need to be limited at this kidney disease stage', 10, 'condition', 'negative');
+    // opposite of a muscle-gain goal — flag the conflict.
+    if (details['Kidney Disease']?.severity === 'severe' && protein != null && protein > 15) {
+      applyFactor('r_kidney_protein', null, 10, 'condition', 'negative');
     }
   }
   if (conditions.includes('Thyroid')) {
     const thyroidType = details.Thyroid?.type;
     if (thyroidType === 'Hypothyroidism' && textIncludesAny(ingredientsText, ['soy', 'soya']).length > 0) {
-      applyFactor('Contains soy — some hypothyroidism guidance suggests limiting soy', 10, 'condition', 'negative');
+      applyFactor('r_thyroid_soy', null, 10, 'condition', 'negative');
     }
   }
   if (conditions.includes('IBS')) {
     const w = weightFor('IBS');
     const fodmapHits = textIncludesAny(ingredientsText, FODMAP_KEYWORDS);
     if (fodmapHits.length) {
-      applyFactor(`Contains ${fodmapHits[0]} — a common high-FODMAP trigger for IBS`, Math.round(12 * w), 'condition', 'negative');
+      applyFactor('r_ibs_fodmap', { ingredient: fodmapHits[0] }, Math.round(12 * w), 'condition', 'negative');
     }
   }
 
-  // Obesity is auto-derived from BMI (already collected via
-  // age/height/weight) rather than asked as a separate condition —
-  // it's more accurate than self-report and avoids a redundant question.
-  if (profile.bmiSeverity) {
+  // Obesity is auto-derived from BMI.
+  if (profile.bmiSeverity && energy != null) {
     const w = SEVERITY_WEIGHT[profile.bmiSeverity] ?? 1.0;
     if (energy > 400) {
-      applyFactor('High calorie density for your current weight-management profile', Math.round(12 * w), 'condition', 'negative');
+      applyFactor('r_bmi_calories', null, Math.round(12 * w), 'condition', 'negative');
     }
   }
 
   // ---- 4. Pregnancy / breastfeeding safety (CDC/FDA guidance) ----
   if (profile.lifeStage === 'pregnant' || profile.lifeStage === 'breastfeeding') {
-    const label = profile.lifeStage === 'pregnant' ? 'pregnancy' : 'breastfeeding';
+    const stageKey = profile.lifeStage === 'pregnant' ? 'stage_pregnancy' : 'stage_breastfeeding';
+    const label = translate('en', stageKey);
     const unsafeHit = textIncludesAny(ingredientsText, PREGNANCY_UNSAFE_KEYWORDS);
     const deliHit = textIncludesAny(ingredientsText, PREGNANCY_DELI_KEYWORDS);
     const mercuryHit = textIncludesAny(ingredientsText, PREGNANCY_HIGH_MERCURY_FISH);
@@ -258,148 +308,215 @@ export function computePersonalizedMatch(profile, result) {
       unsafe = true;
       const capPoints = score - Math.min(score, 10);
       score = Math.min(score, 10);
-      const text = `Unpasteurized — not recommended during ${label} (listeria risk)`;
-      negatives.push(text);
-      factors.push({ text, points: -Math.round(capPoints), category: 'lifestage', sentiment: 'negative' });
+      const key = 'r_preg_unpasteurized';
+      negatives.push({ key, vars: { stage: label }, text: translate('en', key, { stage: label }) });
+      factors.push({ key, vars: { stage: label }, text: translate('en', key, { stage: label }), points: -Math.round(capPoints), category: 'lifestage', sentiment: 'negative' });
     }
     if (mercuryHit.length) {
       unsafe = true;
       const capPoints = score - Math.min(score, 15);
       score = Math.min(score, 15);
-      const text = `Contains ${mercuryHit[0]} — high-mercury fish best avoided during ${label}`;
-      negatives.push(text);
-      factors.push({ text, points: -Math.round(capPoints), category: 'lifestage', sentiment: 'negative' });
+      const key = 'r_preg_mercury';
+      const vars = { fish: mercuryHit[0], stage: label };
+      negatives.push({ key, vars, text: translate('en', key, vars) });
+      factors.push({ key, vars, text: translate('en', key, vars), points: -Math.round(capPoints), category: 'lifestage', sentiment: 'negative' });
     }
     if (alcoholHit.length) {
       unsafe = true;
       const capPoints = score - Math.min(score, 10);
       score = Math.min(score, 10);
-      const text = `Contains alcohol — not recommended during ${label}`;
-      negatives.push(text);
-      factors.push({ text, points: -Math.round(capPoints), category: 'lifestage', sentiment: 'negative' });
+      const key = 'r_preg_alcohol';
+      negatives.push({ key, vars: { stage: label }, text: translate('en', key, { stage: label }) });
+      factors.push({ key, vars: { stage: label }, text: translate('en', key, { stage: label }), points: -Math.round(capPoints), category: 'lifestage', sentiment: 'negative' });
     }
     if (deliHit.length) {
-      applyFactor(`Contains processed/deli meat — heat thoroughly or avoid during ${label} (listeria risk)`, 20, 'lifestage', 'negative');
+      applyFactor('r_preg_deli', { stage: label }, 20, 'lifestage', 'negative');
     }
   }
 
   // ---- 5. Health goal alignment ----
   const goal = profile.fitnessGoal || 'General Health';
   if (goal === 'Weight Loss') {
-    if (energy > 400) {
-      applyFactor('High calorie density works against a weight-loss goal', 15, 'goal', 'negative');
+    if (energy != null && energy > 400) {
+      applyFactor('r_goal_high_calorie_wl', null, 15, 'goal', 'negative');
     }
-    if (sugars > 22.5) {
-      applyFactor('High sugar works against a weight-loss goal', 10, 'goal', 'negative');
+    if (sugars != null && sugars > 22.5) {
+      applyFactor('r_goal_high_sugar_wl', null, 10, 'goal', 'negative');
     }
-    if (fiber >= 3) {
-      applyFactor('Good fiber — supports satiety for weight loss', 8, 'goal', 'positive');
+    if (fiber != null && fiber >= 3) {
+      applyFactor('r_goal_fiber_wl', null, 8, 'goal', 'positive');
     }
-    if (protein >= 10) {
-      applyFactor('Decent protein — supports weight-loss goals', 5, 'goal', 'positive');
+    if (protein != null && protein >= 10) {
+      applyFactor('r_goal_protein_wl', null, 5, 'goal', 'positive');
     }
   } else if (goal === 'Muscle Gain') {
-    if (protein >= 15) {
-      applyFactor('High protein — supports muscle-gain goals', 15, 'goal', 'positive');
-    } else if (protein < 5) {
-      applyFactor('Low protein for a muscle-gain goal', 10, 'goal', 'negative');
+    if (protein != null && protein >= 15) {
+      applyFactor('r_goal_high_protein_mg', null, 15, 'goal', 'positive');
+    } else if (protein != null && protein < 5) {
+      applyFactor('r_goal_low_protein_mg', null, 10, 'goal', 'negative');
     }
   } else if (goal === 'Maintain Weight') {
-    if (energy <= 400 && sugars <= 22.5 && fat <= 17.5) {
-      applyFactor('Balanced macros — fits a weight-maintenance goal', 8, 'goal', 'positive');
+    if (energy != null && sugars != null && fat != null && energy <= 400 && sugars <= 22.5 && fat <= 17.5) {
+      applyFactor('r_goal_balanced', null, 8, 'goal', 'positive');
     }
   } else {
     // General Health
-    if (fiber >= 3) {
-      applyFactor('Good source of fiber', 5, 'goal', 'positive');
+    if (fiber != null && fiber >= 3) {
+      applyFactor('r_goal_fiber_good', null, 5, 'goal', 'positive');
     }
-    if (sugars > 22.5) {
-      applyFactor('High sugar for general health', 8, 'goal', 'negative');
+    if (sugars != null && sugars > 22.5) {
+      applyFactor('r_goal_high_sugar', null, 8, 'goal', 'negative');
     }
-    if (satFat > 5) {
-      applyFactor('High saturated fat for general health', 8, 'goal', 'negative');
+    if (satFat != null && satFat > 5) {
+      applyFactor('r_goal_high_satfat', null, 8, 'goal', 'negative');
     }
   }
 
   // ---- 6. Age-based adjustments ----
-  // AHA 2016: children/teens should keep added sugar well under general
-  // adult guidance — weight the sugar penalty more heavily for minors.
   const age = typeof profile.age === 'number' ? profile.age : null;
-  if (age != null && age < CHILD_AGE_CUTOFF && sugars > 15) {
-    applyFactor('High sugar — extra caution recommended for children', 10, 'age', 'negative');
+  if (age != null && age < CHILD_AGE_CUTOFF && sugars != null && sugars > 15) {
+    applyFactor('r_age_child_sugar', null, 10, 'age', 'negative');
   }
-  // Older adults are more salt-sensitive on average (AHA); weight
-  // sodium slightly more heavily even without a diagnosed condition.
-  if (age != null && age >= SENIOR_AGE_CUTOFF && sodium > 0.6) {
-    applyFactor('Sodium may be worth watching more closely at your age', 8, 'age', 'negative');
+  if (age != null && age >= SENIOR_AGE_CUTOFF && sodium != null && sodium > 0.6) {
+    applyFactor('r_age_senior_sodium', null, 8, 'age', 'negative');
   }
 
   // ---- 7. Diet preference conflicts ----
   const diet = profile.dietaryPreference;
+  const dietLabel = diet ? translate('en', `diet_${DIET_KEY_SUFFIX[diet] || 'vegetarian'}`) : '';
   if (diet === 'Vegan') {
     const hits = textIncludesAny(ingredientsText, VEGAN_CONFLICT_KEYWORDS);
     if (hits.length) {
-      applyFactor(`Contains ${hits[0]} — conflicts with your Vegan preference`, 25, 'diet', 'negative');
+      applyFactor('r_diet_vegan_conflict', { ingredient: hits[0] }, 25, 'diet', 'negative');
     } else {
-      applyFactor('No animal-derived ingredients detected — matches your Vegan preference', 4, 'diet', 'positive');
+      applyFactor('r_diet_vegan_ok', null, 4, 'diet', 'positive');
     }
   } else if (diet === 'Vegetarian' || diet === 'Eggetarian') {
     const hits = textIncludesAny(ingredientsText, VEGETARIAN_CONFLICT_KEYWORDS);
     if (hits.length) {
-      applyFactor(`Contains ${hits[0]} — conflicts with your ${diet} preference`, 25, 'diet', 'negative');
+      applyFactor('r_diet_veg_conflict', { ingredient: hits[0], diet: dietLabel }, 25, 'diet', 'negative');
     } else {
-      applyFactor(`No meat/fish ingredients detected — matches your ${diet} preference`, 4, 'diet', 'positive');
+      applyFactor('r_diet_veg_ok', { diet: dietLabel }, 4, 'diet', 'positive');
     }
   } else if (diet === 'Jain') {
     const meatHits = textIncludesAny(ingredientsText, VEGETARIAN_CONFLICT_KEYWORDS);
     const rootHits = textIncludesAny(ingredientsText, JAIN_EXTRA_CONFLICT_KEYWORDS);
     if (meatHits.length) {
-      applyFactor(`Contains ${meatHits[0]} — conflicts with your Jain preference`, 25, 'diet', 'negative');
+      applyFactor('r_diet_veg_conflict', { ingredient: meatHits[0], diet: dietLabel }, 25, 'diet', 'negative');
     }
     if (rootHits.length) {
-      applyFactor(`Contains ${rootHits[0]} — typically avoided in Jain diets`, 15, 'diet', 'negative');
+      applyFactor('r_diet_jain_root', { ingredient: rootHits[0] }, 15, 'diet', 'negative');
     }
     if (!meatHits.length && !rootHits.length) {
-      applyFactor('No meat or root-vegetable ingredients detected — matches your Jain preference', 4, 'diet', 'positive');
+      applyFactor('r_diet_jain_ok', null, 4, 'diet', 'positive');
     }
   } else if (diet === 'Pescatarian') {
     const hits = textIncludesAny(ingredientsText, PESCATARIAN_CONFLICT_KEYWORDS);
     if (hits.length) {
-      applyFactor(`Contains ${hits[0]} — conflicts with your Pescatarian preference`, 25, 'diet', 'negative');
+      applyFactor('r_diet_pesc_conflict', { ingredient: hits[0] }, 25, 'diet', 'negative');
     } else {
-      applyFactor('No non-fish meat detected — matches your Pescatarian preference', 4, 'diet', 'positive');
+      applyFactor('r_diet_pesc_ok', null, 4, 'diet', 'positive');
     }
   } else if (diet === 'Halal') {
     const hits = textIncludesAny(ingredientsText, HALAL_CONFLICT_KEYWORDS);
     if (hits.length) {
-      applyFactor(`Contains ${hits[0]} — conflicts with your Halal preference`, 25, 'diet', 'negative');
+      applyFactor('r_diet_halal_conflict', { ingredient: hits[0] }, 25, 'diet', 'negative');
     } else {
-      applyFactor('No pork or alcohol ingredients detected — matches your Halal preference', 4, 'diet', 'positive');
+      applyFactor('r_diet_halal_ok', null, 4, 'diet', 'positive');
     }
   } else if (diet === 'Kosher') {
     const hits = textIncludesAny(ingredientsText, KOSHER_CONFLICT_KEYWORDS);
     if (hits.length) {
-      applyFactor(`Contains ${hits[0]} — conflicts with your Kosher preference`, 25, 'diet', 'negative');
+      applyFactor('r_diet_kosher_conflict', { ingredient: hits[0] }, 25, 'diet', 'negative');
     } else {
-      applyFactor('No pork or shellfish ingredients detected — matches your Kosher preference', 4, 'diet', 'positive');
+      applyFactor('r_diet_kosher_ok', null, 4, 'diet', 'positive');
     }
   } else if (diet === 'Keto') {
-    const netCarbs = num(features.carbohydrates_100g) - fiber;
-    if (netCarbs > 10) {
-      applyFactor('High net carbs — not ideal for a Keto diet', 15, 'diet', 'negative');
-    } else {
-      applyFactor('Low net carbs — fits a Keto diet', 8, 'diet', 'positive');
+    // Net carbs = total carbohydrates - dietary fibre (per 100 g values).
+    // If carbohydrates were not detected, Keto suitability is unknown —
+    // do not treat a missing value as 0 g and do not award a bonus.
+    if (carbs != null) {
+      const fibreKnown = fiber != null;
+      const netCarbs = carbs - (fibreKnown ? fiber : 0);
+      if (netCarbs > 10) {
+        applyFactor('r_diet_keto_high', null, 15, 'diet', 'negative');
+      } else if (fibreKnown) {
+        applyFactor('r_diet_keto_ok', null, 8, 'diet', 'positive');
+      }
+      // carbs present, fibre unknown, netCarbs <= 10: cannot confirm the
+      // fibre subtraction, so no positive or negative Keto claim is made.
     }
   } else if (diet === 'Paleo') {
     const hits = textIncludesAny(ingredientsText, PALEO_CONFLICT_KEYWORDS);
     if (hits.length) {
-      applyFactor(`Contains ${hits[0]} — not typically part of a Paleo diet`, 15, 'diet', 'negative');
+      applyFactor('r_diet_paleo_conflict', { ingredient: hits[0] }, 15, 'diet', 'negative');
     } else {
-      applyFactor('No grain/legume/dairy ingredients detected — matches your Paleo preference', 4, 'diet', 'positive');
+      applyFactor('r_diet_paleo_ok', null, 4, 'diet', 'positive');
     }
   }
 
   score = Math.max(0, Math.min(100, Math.round(score)));
+
+  // Separate suitability dimensions from the single additive score.  The
+  // underlying factor points do not change; these fields make clear which
+  // kind of issue produced a warning and keep general quality visible
+  // separately from diet, goal, allergen and medical-condition fit.
+  const statusForCategory = (category, emptyStatus, positiveStatus, negativeStatus) => {
+    const categoryFactors = factors.filter((f) => f.category === category);
+    if (categoryFactors.length === 0) return emptyStatus;
+    if (categoryFactors.some((f) => f.sentiment === 'negative')) return negativeStatus;
+    return positiveStatus;
+  };
+
+  const dimensions = {
+    generalQuality: {
+      score: typeof result.analysis?.general_score === 'number' ? result.analysis.general_score : null,
+      grade: result.analysis?.nutrition_grade ?? null,
+    },
+    diet: {
+      label: diet || null,
+      status: diet
+        ? statusForCategory('diet', 'unknown', 'suitable', 'conflict')
+        : 'not_applicable',
+    },
+    healthGoal: {
+      label: goal,
+      status: statusForCategory('goal', 'unknown', 'aligned', 'conflict'),
+    },
+    allergens: {
+      status: (profile.allergies || []).length === 0
+        ? 'not_applicable'
+        : unsafe
+          ? 'conflict'
+          : allergenInfo?.status === 'insufficient'
+            ? 'uncertain'
+            : 'no_match_detected',
+      conflicts: [...matchedAllergens, ...matchedMayContain],
+    },
+    conditions: {
+      label: conditions.length ? conditions.join(', ') : null,
+      status: conditions.length
+        ? statusForCategory('condition', 'unknown', 'aligned', 'warning')
+        : 'not_applicable',
+    },
+  };
+
+  // A major selected-diet conflict is a constraint, not a tradeable
+  // deduction.  Without this cap, unrelated nutrient/goal bonuses can lift
+  // the score back into "Excellent" (for example Keto -15 plus fiber +8
+  // and protein +5 gives 98/100).  Keep every factor weight exactly as-is
+  // and cap the final personal score at 49, the Fair-Match region below
+  // the neutral 50 mark, so a serious conflict cannot be hidden.
+  const majorDietConflict = factors.find(
+    (f) => f.category === 'diet' && f.sentiment === 'negative' && Math.abs(f.points) >= 15
+  );
+  let scoreCap = null;
+  let capReason = null;
+  if (!unsafe && majorDietConflict) {
+    scoreCap = 49;
+    capReason = majorDietConflict.key;
+    score = Math.min(score, scoreCap);
+  }
 
   let level = 'Fair Match';
   if (unsafe) level = 'Not Safe For You';
@@ -409,27 +526,56 @@ export function computePersonalizedMatch(profile, result) {
   else if (score >= 25) level = 'Poor Match';
   else level = 'Not Recommended';
 
+  // Keep the headline match level consistent with high-impact warnings:
+  // any active major warning caps the wording at Fair Match, even when
+  // other positive factors pushed the numeric score higher.
+  const hasMajorWarning = factors.some(
+    (f) => f.sentiment === 'negative' && Math.abs(f.points) >= 15
+  );
+  if (!unsafe && hasMajorWarning) {
+    const order = ['Not Recommended', 'Poor Match', 'Fair Match', 'Good Match', 'Excellent Match'];
+    if (order.indexOf(level) > order.indexOf('Fair Match')) {
+      level = 'Fair Match';
+    }
+  }
+
+  // With no readable nutrient value at all there is no personal score to
+  // report — a base-100 score would be invented data.
+  if (knownNutrientCount === 0 && !unsafe) {
+    score = null;
+    level = 'Unavailable';
+  }
+
   // Sort factors by absolute point impact (largest first) so the
-  // "Why This Differs For You" list leads with what actually moved
-  // the score the most, matching how a clinician would prioritize.
+  // "Why This Differs For You" list leads with what moved the score most.
   factors.sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
 
-  return { score, level, unsafe, positives, negatives, factors };
+  return { score, level, unsafe, positives, negatives, factors, scoreCap, capReason, dimensions };
 }
+
+// Diet value → translation key suffix, used for the reason text above.
+export const DIET_KEY_SUFFIX = {
+  Vegetarian: 'vegetarian',
+  Vegan: 'vegan',
+  Jain: 'jain',
+  Eggetarian: 'eggetarian',
+  'Non-Vegetarian': 'nonveg',
+  Pescatarian: 'pescatarian',
+  Halal: 'halal',
+  Kosher: 'kosher',
+  Keto: 'keto',
+  Paleo: 'paleo',
+};
 
 /**
  * Runs a real, branded alternative product (from Open Food Facts, via
  * findAlternatives()) through the SAME personalization engine used
- * for the user's own scanned product — this is a thin reshaping
- * adapter, not a second matching implementation. The whole point is
- * that "is this product a personalized fit" is answered by exactly
- * one function (computePersonalizedMatch), whether the product came
- * from a photo the user took or from Open Food Facts' database.
- *
- * @param {object} profile - result of getProfile()
- * @param {object} alternative - one entry from findAlternatives()'s alternatives array
- * @returns {object} the alternative, with a `personalizedMatch` field attached
+ * for the user's own scanned product.
  */
+export function countKnown(features) {
+  return Object.values(features || {}).filter(hasNum).length;
+}
+
 export function personalizeAlternative(profile, alternative) {
   const asResult = {
     parsed_label: {
@@ -456,12 +602,7 @@ export function personalizeAlternative(profile, alternative) {
 
 /**
  * True when a personalized match reflects a genuine DIET conflict
- * (not just a minor point deduction) — used to filter alternatives
- * that violate the user's stated diet (e.g. suggesting a product with
- * meat to a Vegan). Diet conflicts in computePersonalizedMatch are
- * coded as a single factor of at least 15 points in the 'diet'
- * category; smaller diet-related notes (like a Keto net-carb penalty)
- * don't reach this threshold and aren't treated as a hard conflict.
+ * (not just a minor point deduction).
  */
 export function hasDietConflict(personalizedMatch) {
   return (personalizedMatch?.factors || []).some(

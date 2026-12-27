@@ -39,7 +39,15 @@ _SALT_TO_SODIUM_MG_PER_G = 400.0
 _NAME_SECTION_STOP_WORDS = (
     "nutrition facts",
     "nutritional information",
+    "nutrition intormation",
+    "informations nutritionnelles",
+    "information nutritionnelle",
+    "nutritionnell",
+    "informationd",
+    "valeurs nutritionnelles",
+    "portions per pack",
     "per 100",
+    "pour 100",
     "approx per",
     "ingredients",
 )
@@ -48,6 +56,16 @@ _NAME_SECTION_STOP_WORDS = (
 # can't be part of a product name.
 _HAS_LETTERS_RE = re.compile(r"[a-zA-Z]{2,}")
 _HAS_DIGIT_RE = re.compile(r"\d")
+
+# A line that is only a mass/energy amount (after percentages are removed).
+_PERCENT_TOKEN_RE = re.compile(r"\b\d+(?:[.,]\d+)?\s*%")
+_VALUE_ONLY_LINE_RE = re.compile(
+    r"^\s*(?:[<>≤≥~≈]\s*)?\d+(?:[.,]\d+)?\s*(?:kcal?|kj|g|mg|mcg)\s*$",
+    re.I,
+)
+_UNIT_VALUE_RE = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:kcal?|kj|g|mg|mcg)\b", re.I,
+)
 
 
 class NutritionParserV2:
@@ -100,10 +118,15 @@ class NutritionParserV2:
             "minerals": {},
             "ingredients": [],
             "allergens": [],
+            "allergen_info": {},
+            "label_standard": self._detect_label_standard(norm_text),
         }
 
         lines = self.extractor.extract(norm_text)
         logger.debug("Pipeline stage [2/5] nutrition-line extraction: %d lines -> %s", len(lines), lines)
+
+        lines = self._prepare_nutrition_lines(lines)
+        logger.debug("Prepared nutrition lines: %d -> %s", len(lines), lines)
 
         for line in lines:
 
@@ -142,6 +165,9 @@ class NutritionParserV2:
                 result["nutrition"][canonical] = {
                     "value": parsed["value"],
                     "unit": parsed["unit"],
+                    # '<' / '>' / '~' when the label stated a threshold or
+                    # an approximate amount (e.g. "Sugars less than 1 g").
+                    "comparison": parsed.get("comparison"),
                 }
 
         # self._derive_sodium_from_salt(result["nutrition"])
@@ -207,11 +233,15 @@ class NutritionParserV2:
             logger.info("(none extracted)")
         # END TEMP DEBUG -------------------------------------------------
 
-        # Allergens: detected from ingredient list + full OCR text
-        # (catches explicit "Contains:" statements + inline mentions).
-        result["allergens"] = self.allergen_detector.detect_combined(
+        # Allergens: structured assessment separating explicit
+        # declarations, ingredient matches, may-contain advisories and
+        # "not enough information" cases. `allergens` stays as the flat
+        # list for backward compatibility.
+        allergen_info = self.allergen_detector.assess(
             result["ingredients"], norm_text
         )
+        result["allergen_info"] = allergen_info
+        result["allergens"] = allergen_info.get("detected", [])
 
         logger.info(
             "NutritionParserV2 parsed %d nutrients, %d vitamins, "
@@ -225,6 +255,67 @@ class NutritionParserV2:
         )
 
         return result
+
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _prepare_nutrition_lines(lines):
+        """Clean percent-DV noise and join OCR-split label/value lines.
+
+        - Percent tokens (e.g. "5%", "3%") are Daily-Value percentages,
+          not nutrient amounts; remove them before value parsing so a
+          header like "Energie 5%" does not become energy = 5.
+        - If a label-only line is followed by a bare value line (e.g.
+          "of which saturates /" + "14 g", "dontsucresd" + "32 g"),
+          join them into one parseable row.
+        """
+        stripped = [
+            _PERCENT_TOKEN_RE.sub("", line).strip() for line in lines
+        ]
+
+        merged = []
+        index = 0
+        while index < len(stripped):
+            current = stripped[index]
+
+            if (
+                current
+                and not _UNIT_VALUE_RE.search(current)
+                and not _VALUE_ONLY_LINE_RE.match(current)
+            ):
+                next_index = index + 1
+                values = []
+                while next_index < len(stripped):
+                    candidate = stripped[next_index]
+                    if not candidate:
+                        next_index += 1
+                        continue
+                    if _VALUE_ONLY_LINE_RE.match(candidate):
+                        values.append(candidate)
+                        next_index += 1
+                        continue
+                    break
+                if values:
+                    # Multiple value lines after one label are columns of the
+                    # same table row (for example per 100 g, per serving,
+                    # %DV).  Keep exactly one: the declared column value.
+                    chosen = values[0]
+                    if re.search(r"energy|energie|énergie|calorie", current, re.I):
+                        chosen = next(
+                            (v for v in values if "kcal" in v.lower()),
+                            chosen,
+                        )
+                    merged.append(f"{current} {chosen}")
+                    index = next_index
+                    continue
+
+            # A bare value line that was not attached to a label is a second
+            # column / stray table fragment, never a standalone nutrient.
+            if current and not _VALUE_ONLY_LINE_RE.match(current):
+                merged.append(current)
+            index += 1
+
+        return merged
 
     # ------------------------------------------------------------------
 
@@ -291,6 +382,32 @@ class NutritionParserV2:
         product_name = " ".join(candidates[1:]) or brand
 
         return product_name, brand
+
+    @staticmethod
+    def _detect_label_standard(text: str) -> str:
+        """Detect which Daily Value / reference standard the label uses.
+
+        Returns 'FDA', 'EU', 'FSSAI' or 'unknown'. Only markers actually
+        printed on the label are used; no default is guessed here.
+        """
+        low = (text or "").lower()
+        # Indian labels carry an FSSAI licence line and/or a %RDA column
+        # whose adult reference values differ from FDA and EU tables.
+        if re.search(
+            r"\bfssai\b|\bicmr\b|%\s*rda\b|\brda\s*%|\brda\b|recommended\s+dietary\s+allowance",
+            low,
+        ):
+            return "FSSAI"
+        if re.search(r"%\s*ri\b|\bri\s*\*|reference\s+intake|%\s*reference", low):
+            return "EU"
+        # Tolerate common OCR confusions in "Daily Value" (e.g. "Dally
+        # Valuo"): i/l/1, and 0-2 trailing letters on "Value".
+        if re.search(
+            r"da[i1l]{0,2}y\s+valu[a-z]{0,2}|%\s*dv\b|\bdv\s*%|\bfda\b",
+            low,
+        ):
+            return "FDA"
+        return "unknown"
 
     @staticmethod
     def _derive_sodium_from_salt(nutrition: Dict) -> None:

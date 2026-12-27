@@ -88,7 +88,7 @@ function formatProduct(productContext) {
   return lines.join("\n");
 }
 
-function buildSystemInstruction({ profile, productContext }) {
+function buildSystemInstruction({ profile, productContext, languageName = "English" }) {
   const scopeLine = productContext
     ? "The user is currently viewing the scan result for ONE specific product (given below). Treat every question as being about THAT product unless they clearly change the subject to a general nutrition question."
     : "No product is currently open. Answer general nutrition/health/diet questions.";
@@ -115,6 +115,11 @@ PERSONALIZATION:
 SAFETY:
 - Give general nutrition guidance, not medical diagnosis. For anything serious — symptoms, medication interactions, a condition worsening — suggest they talk to a doctor or registered dietitian, briefly and only when relevant.
 
+LANGUAGE:
+- Write every reply in ${languageName}, the language the user selected in the app.
+- Keep nutrient names, numbers and units accurate and unchanged; do not translate numbers or units into different values.
+- If the user writes in a different language, still answer in ${languageName} unless they explicitly ask you to switch.
+
 STYLE:
 - Keep answers conversational and chat-sized (a few sentences), not essays, unless the user explicitly asks for more detail.
 
@@ -134,9 +139,9 @@ ${formatProduct(productContext)}
  * @param {object} [params.productContext] - the currently open scan result (see formatProduct)
  * @returns {Promise<string>} NutriBot's reply
  */
-async function sendChatMessage({ message, history = [], profile, productContext }) {
+async function sendChatMessage({ message, history = [], profile, productContext, languageName = "English" }) {
   const ai = getClient();
-  const systemInstruction = buildSystemInstruction({ profile, productContext });
+  const systemInstruction = buildSystemInstruction({ profile, productContext, languageName });
 
   const contents = [
     ...history.map((turn) => ({

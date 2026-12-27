@@ -7,7 +7,12 @@
     "portion",
     "portion size",
     "servlng size",
-    "serving slze"
+    "serving slze",
+    "பரிமாறல் அளவு",
+    "सर्विंग साइज़",
+    "സെർവിംഗ് സൈസ്",
+    "సర్వింగ్ సైజ్",
+    "ಸರ್ವಿಂಗ್ ಗಾತ್ರ"
   ],
   "energy": [
     "calories",
@@ -18,7 +23,15 @@
     "energv",
     "enerqy",
     "calorles",
-    "cal0ries"
+    "cal0ries",
+    "energie",
+    "énergie",
+    "valeur energetique",
+    "ஆற்றல்",
+    "ऊर्जा",
+    "ഊർജ്ജം",
+    "శక్తి",
+    "ಶಕ್ತಿ"
   ],
   "fat": [
     "total fat",
@@ -28,7 +41,16 @@
     "total fats",
     "t0tal fat",
     "tota1 fat",
-    "totai fat"
+    "totai fat",
+    "matieres grasses",
+    "matières grasses",
+    "matiere grasse",
+    "graisses",
+    "மொத்த கொழுப்பு",
+    "कुल वसा",
+    "ആകെ കൊഴുപ്പ്",
+    "మొత్తం కొవ్వు",
+    "ಒಟ್ಟು ಕೊಬ್ಬು"
   ],
   "saturated_fat": [
     "saturated fat",
@@ -38,32 +60,64 @@
     "sat. fat",
     "saturates",
     "of which saturates",
+    "dont saturees",
+    "dont saturées",
+    "saturees",
+    "saturées",
+    "acides gras satures",
+    "acides gras saturés",
     "saturaled fat",
-    "salurated fat"
+    "salurated fat",
+    "நிறைவுற்ற கொழுப்பு",
+    "संतृप्त वसा",
+    "പൂരിത കൊഴുപ്പ്",
+    "సంతృప్త కొవ్వు",
+    "ಸ್ಯಾಚುರೇಟೆಡ್ ಕೊಬ್ಬು"
   ],
   "trans_fat": [
     "trans fat",
     "transfat",
     "trans_fat",
     "trans fatty acids",
-    "lrans fat"
+    "lrans fat",
+    "டிரான்ஸ் கொழுப்பு",
+    "ट्रांस वसा",
+    "ട്രാൻസ് കൊഴുപ്പ്",
+    "ట్రాన్స్ కొవ్వు",
+    "ಟ್ರಾನ್ಸ್ ಕೊಬ್ಬು"
   ],
   "cholesterol": [
     "cholesterol",
     "cholesterols",
     "choleslerol",
-    "ch0lesterol"
+    "ch0lesterol",
+    "கொலஸ்ட்ரால்",
+    "कोलेस्ट्रॉल",
+    "കൊളസ്ട്രോൾ",
+    "కొలెస్ట్రాల్",
+    "ಕೊಲೆಸ್ಟ್ರಾಲ್"
   ],
   "sodium": [
     "sodium",
     "sodlum",
     "s0dium",
-    "sodiurn"
+    "sodiurn",
+    "சோடியம்",
+    "सोडियम",
+    "സോഡിയം",
+    "సోడియం",
+    "ಸೋಡಿಯಂ"
   ],
   "salt": [
     "salt",
     "sait",
-    "sa1t"
+    "sa1t",
+    "sel",
+    "உப்பு",
+    "नमक",
+    "ഉപ്പ്",
+    "ఉప్పు",
+    "ಉಪ್ಪು"
   ],
   "carbohydrates": [
     "total carbohydrate",
@@ -78,7 +132,14 @@
     "carbohydrales",
     "carbohvdrate",
     "carb0hydrate",
-    "total carbohydrale"
+    "total carbohydrale",
+    "glucides",
+    "glucide",
+    "கார்போஹைட்ரேட்",
+    "कार्बोहाइड्रेट",
+    "കാർബോഹൈഡ്രേറ്റ്",
+    "కార్బోహైడ్రేట్",
+    "ಕಾರ್ಬೋಹೈಡ್ರೇಟ್"
   ],
   "fiber": [
     "dietary fiber",
@@ -91,7 +152,15 @@
     "dielary fiber",
     "dletary fibre",
     "flber",
-    "flbre"
+    "flbre",
+    "fibres alimentaires",
+    "fibre alimentaire",
+    "fibres",
+    "நார்ச்சத்து",
+    "फाइबर",
+    "നാരുകൾ",
+    "పీచు",
+    "ನಾರು"
   ],
   "sugars": [
     "total sugars",
@@ -100,9 +169,20 @@
     "sugars",
     "sugar",
     "of which sugars",
+    "dont sucres",
+    "dont sucre",
+    "sucres",
+    "sucre",
     "sugams",
     "suqars",
-    "t0tal sugars"
+    "t0tal sugars",
+    "சர்க்கரை",
+    "சர்க்கரைகள்",
+    "शर्करा",
+    "चीनी",
+    "പഞ്ചസാര",
+    "చక్కెర",
+    "సಕ್ಕರೆ"
   ],
   "added_sugar": [
     "added sugar",
@@ -112,7 +192,12 @@
     "incl. added sugars",
     "includes added sugars",
     "added suqars",
-    "added sugams"
+    "added sugams",
+    "சேர்க்கப்பட்ட சர்க்கரை",
+    "अतिरिक्त शर्करा",
+    "ചേർത്ത പഞ്ചസാര",
+    "జోడించిన చక్కెర",
+    "ಸೇರಿಸಿದ ಸಕ್ಕರೆ"
   ],
   "protein": [
     "protein",
@@ -122,6 +207,14 @@
     "proteln",
     "prote1n",
     "protien",
-    "pr0tein"
+    "pr0tein",
+    "proteines",
+    "protéines",
+    "proteine",
+    "புரதம்",
+    "प्रोटीन",
+    "പ്രോട്ടീൻ",
+    "ప్రోటీన్",
+    "ಪ್ರೋಟೀನ್"
   ]
 }

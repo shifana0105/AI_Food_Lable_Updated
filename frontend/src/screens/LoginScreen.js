@@ -15,10 +15,17 @@ import {
 } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
+import { getRememberedEmail } from '../services/api';
+import AuthForm from '../components/AuthForm';
+import PasswordToggle from '../components/PasswordToggle';
+import LanguageButton from '../components/LanguageButton';
+import { setInputName, readInputValue } from '../utils/webInput';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 
 export default function LoginScreen({ navigation }) {
   const { login, sessionExpiredMessage } = useAuth();
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 900;
 
@@ -26,9 +33,44 @@ export default function LoginScreen({ navigation }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState(sessionExpiredMessage || '');
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
+
+  // The web form and its inputs. The refs let the browser group the two
+  // fields as one login form, and let us read the values it autofilled.
+  const formRef = useRef(null);
+  const emailRef = useRef(null);
+  const passwordRef = useRef(null);
+  // The navigation stack can keep more than one copy of this screen
+  // mounted, so the HTML ids carry a per-instance suffix. Duplicate ids
+  // would make the browser pick the wrong field.
+  const uid = useRef(`login-${Math.random().toString(36).slice(2, 9)}`).current;
+  const emailId = `${uid}-email`;
+  const passwordId = `${uid}-password`;
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
+
+  // Pre-fill the email used last time on this device. Only the email is
+  // remembered; the password field always starts empty.
+  useEffect(() => {
+    let mounted = true;
+    getRememberedEmail().then((saved) => {
+      if (!mounted || !saved) return;
+      // Do not overwrite a value the browser has already autofilled.
+      const current = readInputValue(emailRef, '');
+      if (!current) setEmail((prev) => prev || saved);
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  // Stable HTML names, so a password manager can store and later fill the
+  // pair as one account. Runs after every render: showing or hiding the
+  // password replaces the input element, which drops the names.
+  useEffect(() => {
+    setInputName(emailId, 'email');
+    setInputName(passwordId, 'password');
+  });
 
   useEffect(() => {
     const shouldUseNativeDriver = Platform.OS !== 'web';
@@ -47,27 +89,54 @@ export default function LoginScreen({ navigation }) {
     ]).start();
   }, [fadeAnim, slideAnim]);
 
+  // Values as the browser sees them. Chrome can fill a saved account
+  // without firing React's change handler, so state may still look empty
+  // while the fields are filled. Reading the elements keeps validation
+  // and the login request correct in that case.
+  function currentValues() {
+    const domEmail = readInputValue(emailRef, email);
+    const domPassword = readInputValue(passwordRef, password);
+    if (domEmail !== email) setEmail(domEmail);
+    if (domPassword !== password) setPassword(domPassword);
+    return { email: domEmail, password: domPassword };
+  }
+
+  function handleSubmit(event) {
+    if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    handleLogin();
+  }
+
+  function submitForm() {
+    if (Platform.OS === 'web' && formRef.current && formRef.current.requestSubmit) {
+      // A real form submit, so the browser treats this as a normal login.
+      formRef.current.requestSubmit();
+      return;
+    }
+    handleLogin();
+  }
+
   async function handleLogin() {
     setError('');
 
-    const cleanEmail = email.trim().toLowerCase();
+    const values = currentValues();
+    const cleanEmail = values.email.trim().toLowerCase();
 
-    if (!cleanEmail || !password) {
-      setError('Please enter your email and password.');
+    if (!cleanEmail || !values.password) {
+      setError(t('login_errMissing'));
       return;
     }
 
     const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
     if (!EMAIL_REGEX.test(cleanEmail)) {
-      setError('Please enter a valid email address.');
+      setError(t('login_errEmail'));
       return;
     }
 
     setSubmitting(true);
     try {
-      await login(cleanEmail, password);
+      await login(cleanEmail, values.password);
     } catch (e) {
-      setError(e.message || 'Unable to log in. Please try again.');
+      setError(t('login_errGeneric'));
     } finally {
       setSubmitting(false);
     }
@@ -75,63 +144,94 @@ export default function LoginScreen({ navigation }) {
 
   const form = (
     <Animated.View style={[styles.formWrap, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
-      <View style={styles.brandMark}>
-        <Text style={styles.brandMarkText}>NUTRISCAN</Text>
+      <View style={styles.topRow}>
+        <View style={styles.brandMark}>
+          <Text style={styles.brandMarkText}>NUTRISCAN</Text>
+        </View>
+        <LanguageButton onPress={() => navigation.navigate('LanguageChange', { from: 'Login' })} />
       </View>
 
       <View style={styles.header}>
-        <Text style={styles.title}>Welcome back</Text>
-        <Text style={styles.subtitle}>Log in to continue your precision nutrition journey.</Text>
+        <Text style={styles.title}>{t('login_title')}</Text>
+        <Text style={styles.subtitle}>{t('login_subtitle')}</Text>
       </View>
 
-      <View style={styles.form}>
+      <AuthForm formRef={formRef} onSubmit={handleSubmit}>
         <View style={styles.field}>
-          <Text style={styles.label}>Email</Text>
+          <Text style={styles.label}>{t('login_email')}</Text>
           <TextInput
+            ref={emailRef}
+            nativeID={emailId}
             style={styles.input}
             value={email}
             onChangeText={setEmail}
-            placeholder="you@example.com"
+            placeholder={t('login_emailPlaceholder')}
             placeholderTextColor={COLORS.outline}
             keyboardType="email-address"
             autoCapitalize="none"
-            autoComplete="email"
+            autoCorrect={false}
+            textContentType="username"
+            autoComplete="username"
+            accessibilityLabel={t('login_email')}
+            enterKeyHint="next"
+            onSubmitEditing={() => passwordRef.current?.focus?.()}
           />
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            style={styles.input}
-            value={password}
-            onChangeText={setPassword}
-            placeholder="Your password"
-            placeholderTextColor={COLORS.outline}
-            secureTextEntry
-            autoComplete="password"
-          />
+          <Text style={styles.label}>{t('login_password')}</Text>
+          <View style={[styles.inputWrap, passwordFocused && styles.inputWrapFocused]}>
+            <TextInput
+              ref={passwordRef}
+              nativeID={passwordId}
+              style={[styles.input, styles.inputInner]}
+              value={password}
+              onChangeText={setPassword}
+              placeholder={t('login_passwordPlaceholder')}
+              placeholderTextColor={COLORS.outline}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
+              textContentType="password"
+              autoComplete="current-password"
+              accessibilityLabel={t('login_password')}
+              enterKeyHint="go"
+              onFocus={() => setPasswordFocused(true)}
+              onBlur={() => setPasswordFocused(false)}
+              onSubmitEditing={submitForm}
+            />
+            <View style={styles.toggleWrap}>
+              <PasswordToggle visible={showPassword} onPress={() => setShowPassword((v) => !v)} />
+            </View>
+          </View>
         </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         <TouchableOpacity
           style={[styles.button, submitting && styles.buttonDisabled]}
-          onPress={handleLogin}
+          onPress={submitForm}
           disabled={submitting}
           accessibilityRole="button"
         >
           {submitting ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
-            <Text style={styles.buttonText}>Log In</Text>
+            <Text style={styles.buttonText}>{t('login_button')}</Text>
           )}
         </TouchableOpacity>
-      </View>
+
+        {/* Invisible real submit control, so pressing Enter and clicking
+            the button both reach the browser as a normal form submit. */}
+        {Platform.OS === 'web' ? (
+          <input type="submit" value="" tabIndex={-1} aria-hidden="true" style={{ display: 'none' }} />
+        ) : null}
+      </AuthForm>
 
       <View style={styles.footer}>
-        <Text style={styles.footerText}>{"Don't have an account?"}</Text>
+        <Text style={styles.footerText}>{t('login_noAccount')}</Text>
         <TouchableOpacity onPress={() => navigation.navigate('Register')} accessibilityRole="link">
-          <Text style={styles.footerLink}>Sign up</Text>
+          <Text style={styles.footerLink}>{t('login_signUp')}</Text>
         </TouchableOpacity>
       </View>
     </Animated.View>
@@ -148,11 +248,9 @@ export default function LoginScreen({ navigation }) {
           />
           <View style={styles.splitOverlay} />
           <View style={styles.splitCaption}>
-            <Text style={styles.splitCaptionKicker}>ORGANIC PRECISION</Text>
-            <Text style={styles.splitCaptionTitle}>Know exactly{'\n'}what you eat.</Text>
-            <Text style={styles.splitCaptionBody}>
-              Scan any food label and get an instant, personalized health score built around your goals, diet, and allergies.
-            </Text>
+            <Text style={styles.splitCaptionKicker}>{t('login_kicker')}</Text>
+            <Text style={styles.splitCaptionTitle}>{t('login_captionTitle')}</Text>
+            <Text style={styles.splitCaptionBody}>{t('login_captionBody')}</Text>
           </View>
         </View>
         <ScrollView style={styles.splitFormPanel} contentContainerStyle={styles.splitFormContent}>
@@ -271,8 +369,15 @@ const styles = StyleSheet.create({
     width: '100%',
     padding: SPACING.xl,
   },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    width: '100%',
+  },
   brandMark: {
-    alignSelf: 'center',
+    alignItems: 'center',
   },
   brandMarkText: {
     fontSize: 12,
@@ -322,6 +427,32 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     width: '100%',
     fontFamily: FONT_FAMILIES.body,
+  },
+  inputWrap: {
+    position: 'relative',
+    backgroundColor: COLORS.surfaceContainer,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
+    width: '100%',
+  },
+  inputWrapFocused: {
+    borderColor: COLORS.secondary,
+  },
+  inputInner: {
+    width: '100%',
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    paddingHorizontal: SPACING.md,
+    paddingRight: 52,
+  },
+  toggleWrap: {
+    position: 'absolute',
+    right: 6,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   error: {
     color: COLORS.error,

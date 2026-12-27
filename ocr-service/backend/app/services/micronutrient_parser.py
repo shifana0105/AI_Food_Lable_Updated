@@ -140,7 +140,9 @@ class MicronutrientParser:
             return None
         ordered = sorted(aliases, key=len, reverse=True)
         joined = '|'.join(re.escape(a) for a in ordered)
-        return re.compile(rf'\b(?:{joined})\b', re.I)
+        # Letter boundaries (not \b) so OCR-glued "%DV" forms like
+        # "Niacin6%" or "Magnesium4%" still match the name.
+        return re.compile(rf'(?<![a-z])(?:{joined})(?![a-z])', re.I)
 
     # ------------------------------------------------------------------
     # Value extraction
@@ -299,12 +301,26 @@ class MicronutrientParser:
         # Stage 1 – OCR normalisation (per line)
         norm_text = normalize_text(text)
 
-        # Strip everything from the ingredient-section header onwards.
-        # This prevents mineral names inside ingredient lists (e.g.
-        # "Calcium Phosphate") from being mis-classified as nutrients.
-        ing_match = re.search(r'\bingredients?\b', norm_text, re.I)
+        # Strip everything from the ingredient-section header or the
+        # %DV reference footnote onwards.  Ingredient names (e.g.
+        # "Calcium Phosphate") and the footnote's reference gram table
+        # (e.g. "... 65 g / 300 mg ...") are not nutrients of this product.
+        cut_positions = []
+        ing_match = re.search(
+            r'(?<![a-z])(?:ingred\w{0,8}|lngred\w{0,8}|1ngred\w{0,8})',
+            norm_text, re.I,
+        )
         if ing_match:
-            norm_text = norm_text[:ing_match.start()]
+            cut_positions.append(ing_match.start())
+        footnote_match = re.search(
+            r'(?:\bpercent\s+dai?ly\s+values?\b|\bdai?ly\s+values?\s+are\s+based\b|'
+            r'\bcalories\s+per\s+gram\b)',
+            norm_text, re.I,
+        )
+        if footnote_match:
+            cut_positions.append(footnote_match.start())
+        if cut_positions:
+            norm_text = norm_text[:min(cut_positions)]
 
         lines = norm_text.split('\n')
 

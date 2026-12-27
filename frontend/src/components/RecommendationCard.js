@@ -1,8 +1,10 @@
 import { View, Text, StyleSheet } from 'react-native';
 
+import { useI18n } from '../i18n';
 import { COLORS, RADIUS, SPACING, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 
 export default function RecommendationCard({ item, variant = 'recommend' }) {
+  const { t } = useI18n();
   const isAvoid = variant === 'avoid';
 
   return (
@@ -10,7 +12,7 @@ export default function RecommendationCard({ item, variant = 'recommend' }) {
       <View style={styles.row}>
         <View style={[styles.badge, isAvoid ? styles.badgeAvoid : styles.badgeRecommend]}>
           <Text style={[styles.badgeText, isAvoid ? styles.badgeTextAvoid : styles.badgeTextRecommend]}>
-            {isAvoid ? 'Avoid' : 'Good'}
+            {isAvoid ? t('rec_avoid') : t('rec_good')}
           </Text>
         </View>
         <Text style={styles.name} numberOfLines={2}>

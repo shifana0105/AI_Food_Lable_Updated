@@ -6,10 +6,12 @@ import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
 import { getOnboardingComplete } from '../services/api';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES } from '../constants/theme';
 
 import SplashScreen from '../screens/SplashScreen';
+import LanguageSelectScreen from '../screens/LanguageSelectScreen';
 import LoginScreen from '../screens/LoginScreen';
 import RegisterScreen from '../screens/RegisterScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
@@ -26,22 +28,26 @@ const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
 function TabIcon({ focused, name }) {
-  const icons = {
-    Chat: 'Chat',
-    Home: 'Home',
-    Scan: 'Scan',
-    Compare: 'Compare',
-    MySpace: 'Space',
+  const { t } = useI18n();
+  const keys = {
+    Chat: 'nav_chat',
+    Home: 'nav_home',
+    Scan: 'nav_scan',
+    Compare: 'nav_compare',
+    MySpace: 'nav_space',
   };
   return (
     <View style={styles.tabIcon}>
       <View style={[styles.tabIconDot, focused && styles.tabIconDotActive]} />
-      <Text style={[styles.tabIconText, focused && styles.tabIconFocused]}>{icons[name] || ''}</Text>
+      <Text style={[styles.tabIconText, focused && styles.tabIconFocused]}>
+        {keys[name] ? t(keys[name]) : ''}
+      </Text>
     </View>
   );
 }
 
 function MainTabs({ navigation }) {
+  const { t } = useI18n();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const footerBottom = Platform.OS === 'web' ? 12 : Math.max(insets.bottom, 24);
@@ -75,46 +81,46 @@ function MainTabs({ navigation }) {
         name="Home"
         component={HomeScreen}
         options={{
-          tabBarLabel: 'Home',
+          tabBarLabel: t('nav_home'),
           tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="Home" />,
           headerShown: true,
-          title: 'Home',
+          title: t('title_home'),
         }}
       />
       <Tab.Screen
         name="Scan"
         component={ScanScreen}
         options={{
-          tabBarLabel: 'Scan',
+          tabBarLabel: t('nav_scan'),
           tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="Scan" />,
-          title: 'Scan Food Label',
+          title: t('title_scan'),
         }}
       />
       <Tab.Screen
         name="Compare"
         component={CompareScreen}
         options={{
-          tabBarLabel: 'Compare',
+          tabBarLabel: t('nav_compare'),
           tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="Compare" />,
-          title: 'Compare Products',
+          title: t('title_compare'),
         }}
       />
       <Tab.Screen
         name="MySpace"
         component={DietPlanScreen}
         options={{
-          tabBarLabel: 'My Space',
+          tabBarLabel: t('nav_space'),
           tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="MySpace" />,
-          title: 'My Space',
+          title: t('title_space'),
         }}
       />
       <Tab.Screen
         name="Chat"
         component={ChatScreen}
         options={{
-          tabBarLabel: 'Chat',
+          tabBarLabel: t('nav_chat'),
           tabBarIcon: ({ focused }) => <TabIcon focused={focused} name="Chat" />,
-          title: 'AI Nutrition Assistant',
+          title: t('title_chat'),
         }}
       />
     </Tab.Navigator>
@@ -140,6 +146,7 @@ const navTheme = {
 };
 
 export default function AppNavigator() {
+  const { t, languageLoaded, hasSelectedLanguage } = useI18n();
   const { user, isLoading } = useAuth();
   const [onboardingComplete, setOnboardingComplete] = useState(null);
 
@@ -182,8 +189,15 @@ export default function AppNavigator() {
           animationDuration: 280,
         }}
       >
-        {isLoading || onboardingComplete === null ? (
+        {!languageLoaded || isLoading || onboardingComplete === null ? (
           <Stack.Screen name="Splash" component={SplashScreen} options={{ headerShown: false }} />
+        ) : !hasSelectedLanguage ? (
+          // First ever launch: pick a language before any English screen.
+          <Stack.Screen
+            name="LanguageSelect"
+            component={LanguageSelectScreen}
+            options={{ headerShown: false }}
+          />
         ) : user ? (
           shouldShowOnboarding ? (
             <Stack.Screen name="Onboarding" options={{ headerShown: false }}>
@@ -197,16 +211,25 @@ export default function AppNavigator() {
           ) : (
             <>
               <Stack.Screen name="MainTabs" component={MainTabs} options={{ headerShown: false }} />
-              <Stack.Screen name="Result" component={ResultScreen} options={{ title: 'Scan Result' }} />
-              <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: 'Health Profile' }} />
-              <Stack.Screen name="Preferences" component={PreferencesScreen} options={{ title: 'Food Preferences' }} />
-              <Stack.Screen name="Chat" component={ChatScreen} options={{ title: 'AI Nutrition Assistant' }} />
+              <Stack.Screen name="Result" component={ResultScreen} options={{ title: t('title_result') }} />
+              <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: t('title_profile') }} />
+              <Stack.Screen name="Preferences" component={PreferencesScreen} options={{ title: t('title_preferences') }} />
+              <Stack.Screen name="Chat" component={ChatScreen} options={{ title: t('title_chat') }} />
             </>
           )
         ) : (
           <>
             <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
             <Stack.Screen name="Register" component={RegisterScreen} options={{ headerShown: false }} />
+            {/* Opened from the Language button on Login / Register.
+                A different screen name from the first-launch screen, so
+                the navigator does not keep showing the picker after the
+                first choice is saved. */}
+            <Stack.Screen
+              name="LanguageChange"
+              component={LanguageSelectScreen}
+              options={{ headerShown: false }}
+            />
           </>
         )}
       </Stack.Navigator>

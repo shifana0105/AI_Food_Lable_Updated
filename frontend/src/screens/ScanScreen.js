@@ -12,10 +12,12 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 
 import { uploadFoodLabel } from '../services/api';
+import { useI18n } from '../i18n';
 import WebCameraModal from '../components/WebCameraModal';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 
 export default function ScanScreen({ navigation }) {
+  const { t } = useI18n();
   const [image, setImage] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -27,11 +29,7 @@ export default function ScanScreen({ navigation }) {
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        setError(
-          permission.canAskAgain
-            ? 'Photo library permission is required to choose a label image.'
-            : 'Photo library access is disabled for this app. Enable it in your device Settings to choose an image.'
-        );
+        setError(t(permission.canAskAgain ? 'scan_errPhotoPermAsk' : 'scan_errPhotoPerm'));
         return;
       }
 
@@ -44,7 +42,7 @@ export default function ScanScreen({ navigation }) {
         setImage(result.assets[0]);
       }
     } catch (e) {
-      setError(e?.message || 'Could not open your photo library. Please try again.');
+      setError(t('scan_errOpenLibrary'));
     }
   }
 
@@ -62,11 +60,7 @@ export default function ScanScreen({ navigation }) {
     try {
       const cameraPermission = await ImagePicker.requestCameraPermissionsAsync();
       if (!cameraPermission.granted) {
-        setError(
-          cameraPermission.canAskAgain
-            ? 'Camera permission is required to capture a label.'
-            : 'Camera access is disabled for this app. Enable it in your device Settings to use the camera.'
-        );
+        setError(t(cameraPermission.canAskAgain ? 'scan_errCameraPermAsk' : 'scan_errCameraPerm'));
         return;
       }
 
@@ -76,11 +70,7 @@ export default function ScanScreen({ navigation }) {
       // documented expo-image-picker requirement, not optional here).
       const libraryPermission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!libraryPermission.granted) {
-        setError(
-          libraryPermission.canAskAgain
-            ? 'Photo library permission is also required to save the captured photo.'
-            : 'Photo library access is disabled for this app. Enable it in your device Settings to use the camera.'
-        );
+        setError(t(libraryPermission.canAskAgain ? 'scan_errLibraryPermAsk' : 'scan_errLibraryPerm'));
         return;
       }
 
@@ -93,10 +83,7 @@ export default function ScanScreen({ navigation }) {
         setImage(result.assets[0]);
       }
     } catch (e) {
-      setError(
-        e?.message ||
-          'Could not open the camera. If this keeps happening, try backgrounding and reopening the app once, or use "From Gallery" instead.'
-      );
+      setError(t('scan_errOpenCamera'));
     }
   }
 
@@ -124,8 +111,8 @@ export default function ScanScreen({ navigation }) {
       setError(
         e.message === "Failed to fetch" ||
         e.message === "Network request failed"
-          ? "Could not reach the backend server. Make sure your Node.js API is running and API_BASE_URL in src/services/api.js is correct."
-          : e.message || "Upload failed. Please try again."
+          ? t('scan_errBackend')
+          : t('scan_errUpload')
       );
     } finally {
       setUploading(false);
@@ -134,10 +121,8 @@ export default function ScanScreen({ navigation }) {
 
   return (
     <ScrollView style={styles.flex} contentContainerStyle={styles.container}>
-      <Text style={styles.heading}>Capture or upload a food label</Text>
-      <Text style={styles.subheading}>
-        Make sure the ingredients and nutrition facts are clearly visible and well lit.
-      </Text>
+      <Text style={styles.heading}>{t('scan_heading')}</Text>
+      <Text style={styles.subheading}>{t('scan_subheading')}</Text>
 
       <View style={styles.previewBox}>
         {image ? (
@@ -152,8 +137,8 @@ export default function ScanScreen({ navigation }) {
               <View style={styles.uploadIconArrow} />
               <View style={styles.uploadIconBase} />
             </View>
-            <Text style={styles.placeholderTitle}>Drop a label photo here</Text>
-            <Text style={styles.placeholderText}>or choose an option below</Text>
+            <Text style={styles.placeholderTitle}>{t('scan_dropTitle')}</Text>
+            <Text style={styles.placeholderText}>{t('scan_dropText')}</Text>
           </View>
         )}
       </View>
@@ -163,14 +148,14 @@ export default function ScanScreen({ navigation }) {
           style={styles.sourceButton}
           onPress={captureWithCamera}
         >
-          <Text style={styles.sourceButtonText}>Use Camera</Text>
+          <Text style={styles.sourceButtonText}>{t('scan_useCamera')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={styles.sourceButton}
           onPress={pickFromGallery}
         >
-          <Text style={styles.sourceButtonText}>From Gallery</Text>
+          <Text style={styles.sourceButtonText}>{t('scan_fromGallery')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -187,18 +172,16 @@ export default function ScanScreen({ navigation }) {
         {uploading ? (
           <View style={styles.uploadingRow}>
             <ActivityIndicator color={COLORS.white} />
-            <Text style={styles.uploadButtonText}>Extracting text...</Text>
+            <Text style={styles.uploadButtonText}>{t('scan_extracting')}</Text>
           </View>
         ) : (
-          <Text style={styles.uploadButtonText}>Analyze Label</Text>
+          <Text style={styles.uploadButtonText}>{t('scan_analyze')}</Text>
         )}
       </TouchableOpacity>
 
       {image ? (
         <TouchableOpacity onPress={() => setImage(null)}>
-          <Text style={styles.clearText}>
-            Choose a different image
-          </Text>
+          <Text style={styles.clearText}>{t('scan_chooseDifferent')}</Text>
         </TouchableOpacity>
       ) : null}
 

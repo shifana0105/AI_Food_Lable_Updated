@@ -7,6 +7,7 @@ import {
   clearSession,
   getToken,
   getStoredUser,
+  setRememberedEmail,
   registerUnauthorizedHandler,
 } from '../services/api';
 
@@ -60,6 +61,8 @@ export function AuthProvider({ children }) {
     const data = await loginRequest(email, password);
     await setSession(data.token, data.user);
     await setOnboardingComplete(true);
+    // Remember only the email, so the login form pre-fills next time.
+    await setRememberedEmail(data.user?.email || email);
     setUser(data.user);
     setSessionExpiredMessage('');
     return data.user;
@@ -68,6 +71,7 @@ export function AuthProvider({ children }) {
   const register = useCallback(async (name, email, password) => {
     const data = await registerRequest(name, email, password);
     await setSession(data.token, data.user);
+    await setRememberedEmail(data.user?.email || email);
     // Every new registered user should complete onboarding
     await setOnboardingComplete(false);
     setUser(data.user);

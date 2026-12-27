@@ -35,11 +35,69 @@ const client = axios.create({
 });
 
 const GRADE_RANK = { a: 1, b: 2, c: 3, d: 4, e: 5 };
+const SEARCH_GRADE_ORDER = ["a", "b", "c", "d", "e"];
+const SEARCH_FIELDS =
+  "code,product_name,brands,image_url,image_small_url,nutrition_grades," +
+  "nutriments,quantity,ingredients_text,ingredients_text_en,allergens_tags,traces_tags";
 
 function normalizeGrade(raw) {
   if (!raw || typeof raw !== "string") return null;
   const g = raw.trim().toLowerCase();
   return GRADE_RANK[g] ? g : null;
+}
+
+function brandsToString(brands) {
+  if (Array.isArray(brands)) {
+    return brands
+      .map((b) => String(b || "").replace(/^[a-z]{2}:/i, "").trim())
+      .filter(Boolean)
+      .join(", ");
+  }
+  return typeof brands === "string" ? brands : "";
+}
+
+function categoriesFromHit(product) {
+  if (Array.isArray(product?.categories)) return product.categories;
+  if (Array.isArray(product?.categories_tags)) return product.categories_tags;
+  return [];
+}
+
+async function searchWithSearchApi({ q, pageSize, sortBy, fields }) {
+  const params = { q, page_size: pageSize };
+  if (sortBy) params.sort_by = sortBy;
+  if (fields) params.fields = fields;
+  const { data } = await client.get(env.openFoodFactsSearchApiUrl, { params });
+  if (!data || !Array.isArray(data.hits)) {
+    throw new Error("Open Food Facts search API returned an unexpected response shape.");
+  }
+  return data.hits;
+}
+
+async function searchLegacyText(query) {
+  const { data } = await client.get(`${env.openFoodFactsBaseUrl}/cgi/search.pl`, {
+    params: {
+      search_terms: query,
+      search_simple: 1,
+      action: "process",
+      json: 1,
+      page_size: 5,
+      fields: "categories_tags,product_name",
+    },
+  });
+  if (!data || !Array.isArray(data.products)) {
+    throw new Error("Open Food Facts legacy search returned an unexpected response shape.");
+  }
+  return data.products;
+}
+
+async function searchLegacyStructured(params) {
+  const { data } = await client.get(`${env.openFoodFactsBaseUrl}/api/v2/search`, {
+    params,
+  });
+  if (!data || !Array.isArray(data.products)) {
+    throw new Error("Open Food Facts v2 search returned an unexpected response shape.");
+  }
+  return data.products;
 }
 
 // A local, curated keyword→category map is the PRIMARY category
@@ -191,22 +249,25 @@ async function resolveCategory(productName, ingredients = []) {
   }
   if (!query) return null;
 
-  const { data } = await client.get(`${env.openFoodFactsBaseUrl}/cgi/search.pl`, {
-    params: {
-      search_terms: query,
-      search_simple: 1,
-      action: "process",
-      json: 1,
-      page_size: 5,
-      fields: "categories_tags,product_name",
-    },
-  });
+  let products;
+  try {
+    products = await searchWithSearchApi({
+      q: query,
+      pageSize: 5,
+      fields: "categories,product_name",
+    });
+  } catch (searchError) {
+    console.warn(
+      "[off] Search-a-licious category lookup failed; trying legacy text search:",
+      searchError.response?.status || searchError.message
+    );
+    products = await searchLegacyText(query);
+  }
 
-  const products = Array.isArray(data?.products) ? data.products : [];
   const tagCounts = new Map();
 
   products.forEach((p) => {
-    (p.categories_tags || []).forEach((tag) => {
+    categoriesFromHit(p).forEach((tag) => {
       tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
     });
   });
@@ -257,23 +318,49 @@ async function findBetterAlternatives({ category, currentGrade, excludeName, lim
 
   const currentRank = GRADE_RANK[(currentGrade || "").toLowerCase()] || 5;
 
-  const { data } = await client.get(`${env.openFoodFactsBaseUrl}/api/v2/search`, {
-    params: {
-      categories_tags: category,
-      fields:
-        "code,product_name,brands,image_url,image_small_url,nutriscore_grade,nutrition_grades," +
-        "nutriments,quantity,ingredients_text,allergens_tags,traces_tags",
-      page_size: 40,
-      sort_by: "unique_scans_n",
-    },
-  });
+  const grades = SEARCH_GRADE_ORDER.slice(0, currentRank);
+  const gradeQuery = ` AND nutrition_grades:(${grades.join(" OR ")})`;
 
-  const products = Array.isArray(data?.products) ? data.products : [];
+  let products = [];
+  try {
+    products = await searchWithSearchApi({
+      q: `categories:"${category}"${gradeQuery}`,
+      pageSize: 40,
+      sortBy: "-unique_scans_n",
+      fields: SEARCH_FIELDS,
+    });
+  } catch (searchError) {
+    console.warn(
+      "[off] Search-a-licious alternatives query failed; retrying category-only:",
+      searchError.response?.status || searchError.message
+    );
+    try {
+      products = await searchWithSearchApi({
+        q: `categories:"${category}"`,
+        pageSize: 40,
+        sortBy: "-unique_scans_n",
+        fields: SEARCH_FIELDS,
+      });
+    } catch (categoryError) {
+      console.warn(
+        "[off] Search-a-licious category query failed; trying legacy v2 search:",
+        categoryError.response?.status || categoryError.message
+      );
+      products = await searchLegacyStructured({
+        categories_tags: category,
+        fields:
+          "code,product_name,brands,image_url,image_small_url,nutriscore_grade,nutrition_grades," +
+          "nutriments,quantity,ingredients_text,allergens_tags,traces_tags",
+        page_size: 40,
+        sort_by: "unique_scans_n",
+      });
+    }
+  }
   const excludeLower = (excludeName || "").trim().toLowerCase();
 
   const candidates = products
     .map((p) => {
-      const grade = normalizeGrade(p.nutriscore_grade || p.nutrition_grades);
+      const grade = normalizeGrade(p.nutrition_grades || p.nutriscore_grade);
       const n = p.nutriments || {};
       const energy = n["energy-kcal_100g"] ?? n["energy-kcal"] ?? null;
       const fat = n.fat_100g ?? null;
@@ -289,7 +376,7 @@ async function findBetterAlternatives({ category, currentGrade, excludeName, lim
       // own OCR pipeline produces — so the SAME personalization code
       // that scans a photographed label's ingredients can run
       // unmodified against an OFF product's ingredients too.
-      const ingredients = (p.ingredients_text || "")
+      const ingredients = (p.ingredients_text || p.ingredients_text_en || "")
         .split(/[,;]+/)
         .map((s) => s.trim())
         .filter(Boolean);
@@ -305,10 +392,11 @@ async function findBetterAlternatives({ category, currentGrade, excludeName, lim
 
       return {
         barcode: p.code || null,
-        name: (p.product_name || "").trim(),
-        brand: (p.brands || "").split(",")[0].trim(),
+        name: (p.product_name || p.product_name_en || "").trim(),
+        brand: brandsToString(p.brands).split(",")[0].trim(),
         quantity: p.quantity || null,
-        imageUrl: p.image_url || p.image_small_url || null,
+        imageUrl:
+          p.image_url || p.image_small_url || p.image_front_url || null,
         grade: grade ? grade.toUpperCase() : null,
         gradeRank: grade ? GRADE_RANK[grade] : null,
         energy_100g: energy,

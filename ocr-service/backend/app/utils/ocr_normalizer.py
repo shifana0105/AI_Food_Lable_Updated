@@ -50,26 +50,28 @@ _STEM_FIXES: List[Tuple[re.Pattern, str]] = [
 # Common OCR error: i (lowercase i) is read as l (lowercase L) or 1 (digit).
 # Applied in the same normalize_line() pass as vitamin repairs.
 
+# Boundaries use (?<![A-Za-z]) / (?![A-Za-z]) instead of \b so OCR-glued
+# values such as "Proteln3g" (word char + digit, no \b between) are repaired.
 _NUTRIENT_STEM_FIXES: List[Tuple[re.Pattern, str]] = [
     # Sodium: Sodlum, S0dium, Sod1um
-    (re.compile(r'\bSod[l1]um\b', re.I), 'Sodium'),
-    (re.compile(r'\bS0dium\b', re.I), 'Sodium'),
+    (re.compile(r'(?<![A-Za-z])Sod[l1]um(?![A-Za-z])', re.I), 'Sodium'),
+    (re.compile(r'(?<![A-Za-z])S0dium(?![A-Za-z])', re.I), 'Sodium'),
     # Protein: Proteln, Prote1n
-    (re.compile(r'\bProte[l1]n\b', re.I), 'Protein'),
+    (re.compile(r'(?<![A-Za-z])Prote[l1]n(?![A-Za-z])', re.I), 'Protein'),
     # Calcium: Calclum, Calc1um
-    (re.compile(r'\bCalc[l1]um\b', re.I), 'Calcium'),
+    (re.compile(r'(?<![A-Za-z])Calc[l1]um(?![A-Za-z])', re.I), 'Calcium'),
     # Fiber / Fibre: F1bre, Flbre
-    (re.compile(r'\bF[l1]b(?:er|re)\b', re.I), 'Fibre'),
+    (re.compile(r'(?<![A-Za-z])F[l1]b(?:er|re)(?![A-Za-z])', re.I), 'Fibre'),
     # Cholesterol: Cholestero1
-    (re.compile(r'\bCholestero[l1]\b', re.I), 'Cholesterol'),
+    (re.compile(r'(?<![A-Za-z])Cholestero[l1](?![A-Za-z])', re.I), 'Cholesterol'),
     # Carbohydrate: Carbohydrale, Carbohydrates
-    (re.compile(r'\bCarbohydra[lt]es?\b', re.I), 'Carbohydrates'),
+    (re.compile(r'(?<![A-Za-z])Carbohydra[lt]es?(?![A-Za-z])', re.I), 'Carbohydrates'),
     # Iron: lron (capital I read as lowercase l)
-    (re.compile(r'\bl[Rr]on\b'), 'Iron'),
+    (re.compile(r'(?<![A-Za-z])l[Rr]on(?![A-Za-z])'), 'Iron'),
     # Serving: Servlng, Serv1ng
-    (re.compile(r'\bServ[l1]ng\b', re.I), 'Serving'),
+    (re.compile(r'(?<![A-Za-z])Serv[l1]ng(?![A-Za-z])', re.I), 'Serving'),
     # Calories: Calorles
-    (re.compile(r'\bCalor[l1]es\b', re.I), 'Calories'),
+    (re.compile(r'(?<![A-Za-z])Calor[l1]es(?![A-Za-z])', re.I), 'Calories'),
 ]
 
 
@@ -88,6 +90,11 @@ _VIT_DIGIT_B: re.Pattern = re.compile(r'\b(Vitamin)\s*8(\d+)\b', re.I)
 # Guard: only matches when the vitamin letter IMMEDIATELY follows "Vitamin"
 # with NO whitespace (so "Vitamin A" — already spaced — is unchanged).
 _VIT_COMPACT: re.Pattern = re.compile(r'\b(Vitamin)([A-K])(\d*)\b', re.I)
+
+# OCR reads a zero as the letter O before a unit: "Cholesterol Omg" → "0mg".
+_OCR_ZERO_BEFORE_UNIT: re.Pattern = re.compile(
+    r'(?<![A-Za-z0-9])[Oo](?=\s*(?:mcg|mg|g|kg|iu|kcal|kj)\b)',
+)
 
 # ---------------------------------------------------------------------------
 # 3–5. Unit separator, alias, and spacing fixes
@@ -187,6 +194,9 @@ def normalize_line(line: str) -> str:
     line = _VIT_COMPACT.sub(
         lambda m: f'{m.group(1)} {m.group(2)}{m.group(3)}', line
     )
+
+    # OCR zero misread as letter O directly before a unit ("Omg" -> "0mg")
+    line = _OCR_ZERO_BEFORE_UNIT.sub('0', line)
 
     # Steps 3-5: unit fixes, aliases, number-unit spacing
     for pattern, replacement in _UNIT_FIXES:

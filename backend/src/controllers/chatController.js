@@ -6,6 +6,17 @@ const { sendChatMessage } = require("../services/chatService");
 const MAX_MESSAGE_LENGTH = 1000;
 const MAX_HISTORY_TURNS = 20;
 
+// Interface language codes NutriBot can answer in. Anything else falls
+// back to English rather than failing the request.
+const SUPPORTED_LANGUAGES = {
+  en: "English",
+  ta: "Tamil",
+  hi: "Hindi",
+  ml: "Malayalam",
+  te: "Telugu",
+  kn: "Kannada",
+};
+
 /**
  * POST /api/v1/chat/message
  * Body: { message: string, history?: [{role, text}], profile?: object, productContext?: object }
@@ -16,7 +27,7 @@ const MAX_HISTORY_TURNS = 20;
  * profile — so this endpoint has no way to look it up itself.
  */
 const sendMessage = asyncHandler(async (req, res) => {
-  const { message, history, profile, productContext } = req.body || {};
+  const { message, history, profile, productContext, language } = req.body || {};
 
   if (!message || typeof message !== "string" || !message.trim()) {
     throw ApiError.badRequest("A message is required.");
@@ -36,6 +47,7 @@ const sendMessage = asyncHandler(async (req, res) => {
     history: safeHistory,
     profile: profile && typeof profile === "object" ? profile : null,
     productContext: productContext && typeof productContext === "object" ? productContext : null,
+    languageName: SUPPORTED_LANGUAGES[language] || "English",
   });
 
   return sendSuccess(res, {

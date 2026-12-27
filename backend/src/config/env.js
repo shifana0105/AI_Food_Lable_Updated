@@ -18,6 +18,8 @@ const env = {
   corsOrigin: process.env.CORS_ORIGIN || "*",
   openFoodFactsBaseUrl: process.env.OFF_BASE_URL || "https://world.openfoodfacts.org",
   openFoodFactsSearchBaseUrl: process.env.OFF_SEARCH_BASE_URL || "https://world.openfoodfacts.org",
+  openFoodFactsSearchApiUrl:
+    process.env.OFF_SEARCH_API_URL || "https://search.openfoodfacts.org/search",
   openFoodFactsUserAgent:
     process.env.OFF_USER_AGENT || "NutriScan-AI-Food-Label-Reader/1.0 (student project)",
   openFoodFactsTimeoutMs: Number(process.env.OFF_TIMEOUT_MS) || 10000,

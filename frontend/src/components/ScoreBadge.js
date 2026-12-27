@@ -38,7 +38,7 @@ export default function ScoreBadge({ score, grade, label, size = 92 }) {
             { width: size, height: size, borderRadius: size / 2, borderColor: color },
           ]}
         >
-          <Text style={[styles.value, { color }]}>{value ?? 'N/A'}</Text>
+          <Text style={[styles.value, { color }]}>          {value ?? '—'}</Text>
           {value != null ? <Text style={styles.outOf}>/ 100</Text> : null}
         </View>
       </View>

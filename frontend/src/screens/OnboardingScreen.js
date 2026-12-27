@@ -11,6 +11,7 @@ import {
   Animated,
 } from 'react-native';
 import Chip from '../components/Chip';
+import { useI18n } from '../i18n';
 import { saveProfile, setOnboardingComplete } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -26,22 +27,26 @@ import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS, VIBRANT, S
 const GOAL_OPTIONS = [
   {
     value: 'Weight Loss',
-    description: 'Sustainable calorie awareness through smarter everyday choices.',
+    labelKey: 'goal_weightLoss',
+    descKey: 'onb_goalWeightLossDesc',
     photoId: 5103671,
   },
   {
     value: 'Muscle Gain',
-    description: 'Prioritize protein-dense, strength-supporting nutrition.',
+    labelKey: 'goal_muscleGain',
+    descKey: 'onb_goalMuscleGainDesc',
     photoId: 4162451,
   },
   {
     value: 'Maintain Weight',
-    description: 'Stay steady with balanced, consistent nutrient intake.',
+    labelKey: 'goal_maintain',
+    descKey: 'onb_goalMaintainDesc',
     photoId: 34227771,
   },
   {
     value: 'General Health',
-    description: 'A well-rounded foundation across every food group.',
+    labelKey: 'goal_general',
+    descKey: 'onb_goalGeneralDesc',
     photoId: 1640777,
   },
 ];
@@ -50,31 +55,31 @@ const GOAL_OPTIONS = [
 // law), Pescatarian, Keto, and Paleo were added alongside the original
 // five so the app can check ingredients against far more real-world diets.
 const DIET_PREFS = [
-  { value: 'Vegetarian', subtitle: 'Plant-based, no meat or fish', photoId: 1640770 },
-  { value: 'Vegan', subtitle: 'No animal products at all', photoId: 6740849 },
-  { value: 'Jain', subtitle: 'Plant-based, no root vegetables', photoId: 6120238 },
-  { value: 'Eggetarian', subtitle: 'Vegetarian, plus eggs', photoId: 15402095 },
-  { value: 'Non-Vegetarian', subtitle: 'Meat, fish, and poultry', photoId: 4109507 },
-  { value: 'Pescatarian', subtitle: 'Fish, no other meat', photoId: 6605207 },
-  { value: 'Halal', subtitle: 'Islamic dietary law', photoId: 106343 },
-  { value: 'Kosher', subtitle: 'Jewish dietary law', photoId: 5928 },
-  { value: 'Keto', subtitle: 'Low-carb, high-fat', photoId: 4109537 },
-  { value: 'Paleo', subtitle: 'Whole foods, no grains or dairy', photoId: 106343 },
+  { value: 'Vegetarian', labelKey: 'diet_vegetarian', subtitleKey: 'onb_dietVegetarian', photoId: 1640770 },
+  { value: 'Vegan', labelKey: 'diet_vegan', subtitleKey: 'onb_dietVegan', photoId: 6740849 },
+  { value: 'Jain', labelKey: 'diet_jain', subtitleKey: 'onb_dietJain', photoId: 6120238 },
+  { value: 'Eggetarian', labelKey: 'diet_eggetarian', subtitleKey: 'onb_dietEggetarian', photoId: 15402095 },
+  { value: 'Non-Vegetarian', labelKey: 'diet_nonveg', subtitleKey: 'onb_dietNonVeg', photoId: 4109507 },
+  { value: 'Pescatarian', labelKey: 'diet_pescatarian', subtitleKey: 'onb_dietPescatarian', photoId: 6605207 },
+  { value: 'Halal', labelKey: 'diet_halal', subtitleKey: 'onb_dietHalal', photoId: 106343 },
+  { value: 'Kosher', labelKey: 'diet_kosher', subtitleKey: 'onb_dietKosher', photoId: 5928 },
+  { value: 'Keto', labelKey: 'diet_keto', subtitleKey: 'onb_dietKeto', photoId: 4109537 },
+  { value: 'Paleo', labelKey: 'diet_paleo', subtitleKey: 'onb_dietPaleo', photoId: 106343 },
 ];
 
 // FDA's 9 major food allergens (FALCPA 2004 + sesame added by the
 // FASTER Act, effective Jan 1 2023): milk, eggs, fish, crustacean
 // shellfish, tree nuts, peanuts, wheat, soybeans, sesame.
 const ALLERGEN_OPTIONS = [
-  { value: 'Peanuts', subtitle: 'Legumes & groundnuts', photoId: 7717463 },
-  { value: 'Tree Nuts', subtitle: 'Almonds, walnuts, cashews', photoId: 32107065 },
-  { value: 'Dairy', subtitle: 'Milk, cheese, yogurt', photoId: 4324320 },
-  { value: 'Gluten', subtitle: 'Wheat, barley, rye', photoId: 326082 },
-  { value: 'Soy', subtitle: 'Tofu, soy milk, lecithin', photoId: 4518599 },
-  { value: 'Shellfish', subtitle: 'Shrimp, crab, lobster', photoId: 20811001 },
-  { value: 'Eggs', subtitle: 'Whole eggs & egg powder', photoId: 4110234 },
-  { value: 'Fish', subtitle: 'Salmon, tuna, cod', photoId: 14062142 },
-  { value: 'Sesame', subtitle: 'Tahini, sesame oil, seeds', photoId: 8951049 },
+  { value: 'Peanuts', labelKey: 'allergy_peanuts', subtitleKey: 'onb_allergyPeanuts', photoId: 7717463 },
+  { value: 'Tree Nuts', labelKey: 'allergy_treeNuts', subtitleKey: 'onb_allergyTreeNuts', photoId: 32107065 },
+  { value: 'Dairy', labelKey: 'allergy_dairy', subtitleKey: 'onb_allergyDairy', photoId: 4324320 },
+  { value: 'Gluten', labelKey: 'allergy_gluten', subtitleKey: 'onb_allergyGluten', photoId: 326082 },
+  { value: 'Soy', labelKey: 'allergy_soy', subtitleKey: 'onb_allergySoy', photoId: 4518599 },
+  { value: 'Shellfish', labelKey: 'allergy_shellfish', subtitleKey: 'onb_allergyShellfish', photoId: 20811001 },
+  { value: 'Eggs', labelKey: 'allergy_eggs', subtitleKey: 'onb_allergyEggs', photoId: 4110234 },
+  { value: 'Fish', labelKey: 'allergy_fish', subtitleKey: 'onb_allergyFish', photoId: 14062142 },
+  { value: 'Sesame', labelKey: 'allergy_sesame', subtitleKey: 'onb_allergySesame', photoId: 8951049 },
 ];
 
 const NO_ALLERGIES_SENTINEL = 'None';
@@ -84,11 +89,11 @@ const NO_ALLERGIES_SENTINEL = 'None';
 // flat list, and it gives each condition a system-appropriate accent
 // color so a returning user can scan the list visually, not just read it.
 const CONDITION_CATEGORIES = [
-  { key: 'metabolic', label: 'Metabolic', accent: VIBRANT.gold, mark: 'M' },
-  { key: 'cardiovascular', label: 'Cardiovascular', accent: VIBRANT.berry, mark: 'C' },
-  { key: 'renal', label: 'Renal', accent: VIBRANT.teal, mark: 'R' },
-  { key: 'endocrine', label: 'Endocrine', accent: VIBRANT.plum, mark: 'E' },
-  { key: 'digestive', label: 'Digestive', accent: VIBRANT.sage, mark: 'D' },
+  { key: 'metabolic', labelKey: 'onb_catMetabolic', accent: VIBRANT.gold, mark: 'M' },
+  { key: 'cardiovascular', labelKey: 'onb_catCardio', accent: VIBRANT.berry, mark: 'C' },
+  { key: 'renal', labelKey: 'onb_catRenal', accent: VIBRANT.teal, mark: 'R' },
+  { key: 'endocrine', labelKey: 'onb_catEndocrine', accent: VIBRANT.plum, mark: 'E' },
+  { key: 'digestive', labelKey: 'onb_catDigestive', accent: VIBRANT.sage, mark: 'D' },
 ];
 
 // Each health condition captures a real clinical SEVERITY, not just a
@@ -102,24 +107,24 @@ const CONDITION_CATEGORIES = [
 // (already computed from age/height/weight), which is both more
 // accurate than self-report and one less question to ask.
 const CONDITION_DEFS = [
-  { key: 'Diabetes', detail: 'diabetes', category: 'metabolic' },
-  { key: 'High Cholesterol', detail: 'cholesterol', category: 'metabolic' },
-  { key: 'Blood Pressure', detail: 'bloodPressure', category: 'cardiovascular' },
-  { key: 'Heart Disease', detail: 'severityOnly', help: 'How would you describe your condition?', category: 'cardiovascular' },
-  { key: 'Kidney Disease', detail: 'kidneyStage', category: 'renal' },
-  { key: 'Thyroid', detail: 'thyroidType', category: 'endocrine' },
-  { key: 'IBS', detail: 'severityOnly', help: 'How sensitive is your digestion, generally?', category: 'digestive' },
-  { key: 'Lactose Intolerance', detail: 'none', category: 'digestive' },
+  { key: 'Diabetes', labelKey: 'cond_diabetes', detail: 'diabetes', category: 'metabolic' },
+  { key: 'High Cholesterol', labelKey: 'cond_cholesterol', detail: 'cholesterol', category: 'metabolic' },
+  { key: 'Blood Pressure', labelKey: 'cond_bp', detail: 'bloodPressure', category: 'cardiovascular' },
+  { key: 'Heart Disease', labelKey: 'cond_heart', detail: 'severityOnly', helpKey: 'onb_helpHeart', category: 'cardiovascular' },
+  { key: 'Kidney Disease', labelKey: 'cond_kidney', detail: 'kidneyStage', category: 'renal' },
+  { key: 'Thyroid', labelKey: 'cond_thyroid', detail: 'thyroidType', category: 'endocrine' },
+  { key: 'IBS', labelKey: 'cond_ibs', detail: 'severityOnly', helpKey: 'onb_helpIbs', category: 'digestive' },
+  { key: 'Lactose Intolerance', labelKey: 'cond_lactose', detail: 'none', category: 'digestive' },
 ];
 
 const SEVERITY_TIERS = ['mild', 'moderate', 'severe'];
-const SEVERITY_LABELS = { mild: 'Mild', moderate: 'Moderate', severe: 'Severe' };
+const SEVERITY_LABELS = { mild: 'severity_mild', moderate: 'severity_moderate', severe: 'severity_severe' };
 // Reuses the app-wide semantic status colors instead of a separate
 // hand-coded copy — mild/moderate/severe maps naturally onto the same
 // good/moderate/high tiering used everywhere else in the app.
 const SEVERITY_TIER_COLORS = { mild: STATUS.good, moderate: STATUS.moderate, severe: STATUS.high };
 
-const STEP_LABELS = ['Basic Info', 'Health Goal', 'Diet Style', 'Allergies', 'Health Conditions', 'Review'];
+const STEP_LABELS = ['onb_stepBasic', 'onb_stepGoal', 'onb_stepDiet', 'onb_stepAllergies', 'onb_stepConditions', 'onb_stepReview'];
 
 function pexelsUrl(id, width = 800) {
   return `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${width}`;
@@ -181,6 +186,7 @@ function InlinePills({ options, selected, onSelect }) {
 // (turning a lab number into a severity tier via real ADA/AHA/NCEP
 // thresholds) becomes visible instead of invisible.
 function SeverityGauge({ tier, sourceLabel }) {
+  const { t } = useI18n();
   const activeIndex = SEVERITY_TIERS.indexOf(tier);
   return (
     <View style={styles.gauge}>
@@ -208,7 +214,7 @@ function SeverityGauge({ tier, sourceLabel }) {
       <View style={styles.gaugeLabelRow}>
         {SEVERITY_TIERS.map((t) => (
           <Text key={t} style={[styles.gaugeLabel, t === tier && { color: SEVERITY_TIER_COLORS[t], fontWeight: '800' }]}>
-            {SEVERITY_LABELS[t]}
+            {t(SEVERITY_LABELS[t])}
           </Text>
         ))}
       </View>
@@ -218,6 +224,7 @@ function SeverityGauge({ tier, sourceLabel }) {
 }
 
 export default function OnboardingScreen({ onComplete }) {
+  const { t } = useI18n();
   const { user } = useAuth();
   const [step, setStep] = useState(1);
   const [goal, setGoal] = useState('General Health');
@@ -279,31 +286,8 @@ export default function OnboardingScreen({ onComplete }) {
     }));
   }
 
-  const title =
-    step === 1
-      ? 'Essential Profile'
-      : step === 2
-      ? 'What defines your path?'
-      : step === 3
-      ? 'How do you prefer to eat?'
-      : step === 4
-      ? 'Any food allergies?'
-      : step === 5
-      ? 'Your health, in detail'
-      : 'Review your profile';
-
-  const subtitle =
-    step === 1
-      ? 'To personalize your metabolic journey, we need your unique physiological signature.'
-      : step === 2
-      ? 'Select the health outcome you wish to prioritize — every scan will be scored against it.'
-      : step === 3
-      ? 'Choose the dietary style that best describes your everyday lifestyle.'
-      : step === 4
-      ? 'Select ingredients that cause sensitivities. We will flag these on every label you scan.'
-      : step === 5
-      ? "The more specific you are, the more precisely we can score every label for you — not just whether a condition applies, but how seriously."
-      : 'Please confirm your details before we finalize your precision plan.';
+  const title = t(`onb_title${step}`);
+  const subtitle = t(`onb_subtitle${step}`);
 
   async function handleNext() {
     setError('');
@@ -363,7 +347,7 @@ export default function OnboardingScreen({ onComplete }) {
       onComplete?.();
     } catch (err) {
       console.log('Error completing profile:', err);
-      setError(err.message || 'Unable to save profile. Please try again.');
+      setError(t('onb_errSave'));
       setSubmitting(false);
     }
   }
@@ -376,35 +360,40 @@ export default function OnboardingScreen({ onComplete }) {
       const computed = classifyDiabetes({ hba1c: raw.hba1c, fastingGlucose: raw.fastingGlucose });
       return (
         <View style={styles.detailPanel}>
-          <Text style={styles.detailLabel}>TYPE</Text>
+          <Text style={styles.detailLabel}>{t('onb_diabetesType')}</Text>
           <InlinePills
-            options={['Type 1', 'Type 2', 'Prediabetes', 'Gestational'].map((v) => ({ value: v, label: v }))}
+            options={[
+              { value: 'Type 1', label: t('onb_type1') },
+              { value: 'Type 2', label: t('onb_type2') },
+              { value: 'Prediabetes', label: t('onb_prediabetes') },
+              { value: 'Gestational', label: t('onb_gestational') },
+            ]}
             selected={raw.type}
             onSelect={(v) => updateDetail(def.key, { type: v })}
           />
-          <Text style={styles.detailLabel}>HBA1C % (OPTIONAL)</Text>
+          <Text style={styles.detailLabel}>{t('onb_hba1c')}</Text>
           <TextInput
             style={styles.detailInput}
             keyboardType="numeric"
-            placeholder="e.g. 7.2"
+            placeholder={t('common_egValue', { value: '7.2' })}
             placeholderTextColor={COLORS.outline}
             value={raw.hba1c != null ? String(raw.hba1c) : ''}
             onChangeText={(t) => updateDetail(def.key, { hba1c: t ? parseFloat(t) : null })}
           />
-          <Text style={styles.detailLabel}>OR FASTING BLOOD SUGAR (MG/DL)</Text>
+          <Text style={styles.detailLabel}>{t('onb_fasting')}</Text>
           <TextInput
             style={styles.detailInput}
             keyboardType="numeric"
-            placeholder="e.g. 130"
+            placeholder={t('common_egValue', { value: '130' })}
             placeholderTextColor={COLORS.outline}
             value={raw.fastingGlucose != null ? String(raw.fastingGlucose) : ''}
             onChangeText={(t) => updateDetail(def.key, { fastingGlucose: t ? parseFloat(t) : null })}
           />
           {computed ? (
-            <SeverityGauge tier={computed} sourceLabel="Computed from HbA1c / fasting glucose (ADA reference ranges)" />
+            <SeverityGauge tier={computed} sourceLabel={t('onb_sourceDiabetes')} />
           ) : (
             <>
-              <Text style={styles.detailLabel}>NOT SURE? SELECT YOUR TYPICAL CONTROL</Text>
+              <Text style={styles.detailLabel}>{t('onb_notSureControl')}</Text>
               <InlinePills
                 options={SEVERITY_TIERS.map((t) => ({ value: t, label: SEVERITY_LABELS[t] }))}
                 selected={raw.selfSeverity}
@@ -421,7 +410,7 @@ export default function OnboardingScreen({ onComplete }) {
       const computed = classifyBloodPressure({ systolic: raw.systolic, diastolic: raw.diastolic });
       return (
         <View style={styles.detailPanel}>
-          <Text style={styles.detailLabel}>SYSTOLIC / DIASTOLIC (MMHG, OPTIONAL)</Text>
+          <Text style={styles.detailLabel}>{t('onb_bpReading')}</Text>
           <View style={styles.detailInputRow}>
             <TextInput
               style={[styles.detailInput, styles.detailInputHalf]}
@@ -441,10 +430,10 @@ export default function OnboardingScreen({ onComplete }) {
             />
           </View>
           {computed ? (
-            <SeverityGauge tier={computed} sourceLabel="Computed from systolic/diastolic (AHA staging)" />
+            <SeverityGauge tier={computed} sourceLabel={t('onb_sourceBp')} />
           ) : (
             <>
-              <Text style={styles.detailLabel}>NOT SURE? SELECT YOUR TYPICAL LEVEL</Text>
+              <Text style={styles.detailLabel}>{t('onb_notSureLevel')}</Text>
               <InlinePills
                 options={SEVERITY_TIERS.map((t) => ({ value: t, label: SEVERITY_LABELS[t] }))}
                 selected={raw.selfSeverity}
@@ -461,20 +450,20 @@ export default function OnboardingScreen({ onComplete }) {
       const computed = classifyCholesterol({ totalCholesterol: raw.totalCholesterol });
       return (
         <View style={styles.detailPanel}>
-          <Text style={styles.detailLabel}>TOTAL CHOLESTEROL, MG/DL (OPTIONAL)</Text>
+          <Text style={styles.detailLabel}>{t('onb_cholesterolReading')}</Text>
           <TextInput
             style={styles.detailInput}
             keyboardType="numeric"
-            placeholder="e.g. 210"
+            placeholder={t('common_egValue', { value: '210' })}
             placeholderTextColor={COLORS.outline}
             value={raw.totalCholesterol != null ? String(raw.totalCholesterol) : ''}
             onChangeText={(t) => updateDetail(def.key, { totalCholesterol: t ? parseFloat(t) : null })}
           />
           {computed ? (
-            <SeverityGauge tier={computed} sourceLabel="Computed from total cholesterol (NCEP ATP III bands)" />
+            <SeverityGauge tier={computed} sourceLabel={t('onb_sourceCholesterol')} />
           ) : (
             <>
-              <Text style={styles.detailLabel}>NOT SURE? SELECT YOUR TYPICAL LEVEL</Text>
+              <Text style={styles.detailLabel}>{t('onb_notSureLevel')}</Text>
               <InlinePills
                 options={SEVERITY_TIERS.map((t) => ({ value: t, label: SEVERITY_LABELS[t] }))}
                 selected={raw.selfSeverity}
@@ -490,7 +479,7 @@ export default function OnboardingScreen({ onComplete }) {
     if (def.detail === 'severityOnly') {
       return (
         <View style={styles.detailPanel}>
-          <Text style={styles.detailLabel}>{(def.help || 'Severity').toUpperCase()}</Text>
+          <Text style={styles.detailLabel}>{t(def.helpKey || 'onb_severity')}</Text>
           <InlinePills
             options={SEVERITY_TIERS.map((t) => ({ value: t, label: SEVERITY_LABELS[t] }))}
             selected={raw.selfSeverity}
@@ -504,13 +493,13 @@ export default function OnboardingScreen({ onComplete }) {
     if (def.detail === 'kidneyStage') {
       return (
         <View style={styles.detailPanel}>
-          <Text style={styles.detailLabel}>CKD STAGE</Text>
+          <Text style={styles.detailLabel}>{t('onb_ckdStage')}</Text>
           <InlinePills
             options={[
-              { value: 'stage1_2', label: 'Stage 1-2' },
-              { value: 'stage3', label: 'Stage 3' },
-              { value: 'stage4_5', label: 'Stage 4-5' },
-              { value: 'unsure', label: 'Not sure' },
+              { value: 'stage1_2', label: t('onb_stage12') },
+              { value: 'stage3', label: t('onb_stage3') },
+              { value: 'stage4_5', label: t('onb_stage45') },
+              { value: 'unsure', label: t('onb_notSure') },
             ]}
             selected={raw.stage}
             onSelect={(v) => updateDetail(def.key, { stage: v })}
@@ -522,12 +511,12 @@ export default function OnboardingScreen({ onComplete }) {
     if (def.detail === 'thyroidType') {
       return (
         <View style={styles.detailPanel}>
-          <Text style={styles.detailLabel}>TYPE</Text>
+          <Text style={styles.detailLabel}>{t('onb_diabetesType')}</Text>
           <InlinePills
             options={[
-              { value: 'Hypothyroidism', label: 'Hypothyroidism' },
-              { value: 'Hyperthyroidism', label: 'Hyperthyroidism' },
-              { value: 'Not sure', label: 'Not sure' },
+              { value: 'Hypothyroidism', label: t('onb_hypothyroid') },
+              { value: 'Hyperthyroidism', label: t('onb_hyperthyroid') },
+              { value: 'Not sure', label: t('onb_notSure') },
             ]}
             selected={raw.type}
             onSelect={(v) => updateDetail(def.key, { type: v })}
@@ -548,7 +537,11 @@ export default function OnboardingScreen({ onComplete }) {
             <Animated.View style={[styles.progressBar, { width: `${progressAnim}%` }]} />
           </View>
           <Text style={styles.stepCounter}>
-            STEP {String(step).padStart(2, '0')} OF {String(totalSteps).padStart(2, '0')} · {STEP_LABELS[step - 1].toUpperCase()}
+            {t('onb_stepCounter', {
+              step: String(step).padStart(2, '0'),
+              total: String(totalSteps).padStart(2, '0'),
+              label: t(STEP_LABELS[step - 1]).toUpperCase(),
+            })}
           </Text>
 
           <Animated.Text style={[styles.title, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
@@ -564,7 +557,7 @@ export default function OnboardingScreen({ onComplete }) {
           {step === 1 ? (
             <Animated.View style={[styles.section, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
               <View style={styles.fieldCard}>
-                <Text style={styles.fieldLabel}>AGE</Text>
+                <Text style={styles.fieldLabel}>{t('onb_age')}</Text>
                 <TextInput
                   style={styles.fieldInput}
                   keyboardType="numeric"
@@ -576,17 +569,21 @@ export default function OnboardingScreen({ onComplete }) {
               </View>
 
               <View style={styles.fieldCard}>
-                <Text style={styles.fieldLabel}>BIOLOGICAL GENDER</Text>
+                <Text style={styles.fieldLabel}>{t('onb_gender')}</Text>
                 <View style={styles.chipRow}>
-                  {['Male', 'Female', 'Other'].map((option) => (
-                    <Chip key={option} label={option} selected={gender === option} onPress={() => setGender(option)} />
+                  {[
+                    { value: 'Male', key: 'gender_male' },
+                    { value: 'Female', key: 'gender_female' },
+                    { value: 'Other', key: 'gender_other' },
+                  ].map((option) => (
+                    <Chip key={option.value} label={t(option.key)} selected={gender === option.value} onPress={() => setGender(option.value)} />
                   ))}
                 </View>
               </View>
 
               <View style={styles.inputsRow}>
                 <View style={[styles.fieldCard, styles.inputHalf]}>
-                  <Text style={styles.fieldLabel}>HEIGHT (CM)</Text>
+                  <Text style={styles.fieldLabel}>{t('onb_height')}</Text>
                   <TextInput
                     style={styles.fieldInput}
                     keyboardType="numeric"
@@ -597,7 +594,7 @@ export default function OnboardingScreen({ onComplete }) {
                   />
                 </View>
                 <View style={[styles.fieldCard, styles.inputHalf]}>
-                  <Text style={styles.fieldLabel}>WEIGHT (KG)</Text>
+                  <Text style={styles.fieldLabel}>{t('onb_weight')}</Text>
                   <TextInput
                     style={styles.fieldInput}
                     keyboardType="numeric"
@@ -610,24 +607,19 @@ export default function OnboardingScreen({ onComplete }) {
               </View>
 
               <View style={styles.infoCard}>
-                <Text style={styles.infoCardTitle}>Why we need this</Text>
-                <Text style={styles.infoCardBody}>
-                  Your baseline nutrition needs — how many calories, how much
-                  protein, how much sodium is safe — are set by age, height, and body composition.
-                  We also use this to classify your BMI automatically, so you never
-                  have to answer a separate "are you overweight" question.
-                </Text>
+                <Text style={styles.infoCardTitle}>{t('onb_whyTitle')}</Text>
+                <Text style={styles.infoCardBody}>{t('onb_whyBody')}</Text>
                 <View style={styles.infoCardList}>
-                  <Text style={styles.infoCardListItem}>✓  Personalized calorie thresholds</Text>
-                  <Text style={styles.infoCardListItem}>✓  Allergen-aware label scanning</Text>
-                  <Text style={styles.infoCardListItem}>✓  Condition-sensitive warnings</Text>
+                  <Text style={styles.infoCardListItem}>✓  {t('onb_why1')}</Text>
+                  <Text style={styles.infoCardListItem}>✓  {t('onb_why2')}</Text>
+                  <Text style={styles.infoCardListItem}>✓  {t('onb_why3')}</Text>
                 </View>
               </View>
 
               <View style={styles.heroImageWrap}>
                 <Image source={{ uri: pexelsUrl(8230033, 1000) }} style={styles.heroImage} resizeMode="cover" />
                 <View style={styles.heroImageOverlay}>
-                  <Text style={styles.heroImageCaption}>Precision is personal.</Text>
+                  <Text style={styles.heroImageCaption}>{t('onb_heroCaption')}</Text>
                 </View>
               </View>
             </Animated.View>
@@ -654,8 +646,8 @@ export default function OnboardingScreen({ onComplete }) {
                         </View>
                       ) : null}
                       <View style={styles.imageCardBody}>
-                        <Text style={styles.imageCardTitle}>{option.value}</Text>
-                        <Text style={styles.imageCardSubtitle}>{option.description}</Text>
+                        <Text style={styles.imageCardTitle}>{t(option.labelKey)}</Text>
+                        <Text style={styles.imageCardSubtitle}>{t(option.descKey)}</Text>
                       </View>
                     </TouchableOpacity>
                   );
@@ -685,8 +677,8 @@ export default function OnboardingScreen({ onComplete }) {
                         </View>
                       ) : null}
                       <View style={styles.imageCardBody}>
-                        <Text style={styles.imageCardTitle}>{option.value}</Text>
-                        <Text style={styles.imageCardSubtitle}>{option.subtitle}</Text>
+                        <Text style={styles.imageCardTitle}>{t(option.labelKey)}</Text>
+                        <Text style={styles.imageCardSubtitle}>{t(option.subtitleKey)}</Text>
                       </View>
                     </TouchableOpacity>
                   );
@@ -708,8 +700,8 @@ export default function OnboardingScreen({ onComplete }) {
                   {allergies.includes(NO_ALLERGIES_SENTINEL) ? <Text style={styles.noAllergyCheckMark}>✓</Text> : null}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.noAllergyTitle}>No known allergies</Text>
-                  <Text style={styles.noAllergySubtitle}>Skip this step — we won't flag any allergens on your scans</Text>
+                  <Text style={styles.noAllergyTitle}>{t('onb_noAllergies')}</Text>
+                  <Text style={styles.noAllergySubtitle}>{t('onb_noAllergiesSub')}</Text>
                 </View>
               </TouchableOpacity>
 
@@ -737,8 +729,8 @@ export default function OnboardingScreen({ onComplete }) {
                         </View>
                       ) : null}
                       <View style={styles.imageCardBody}>
-                        <Text style={styles.imageCardTitle}>{option.value}</Text>
-                        <Text style={styles.imageCardSubtitle}>{option.subtitle}</Text>
+                        <Text style={styles.imageCardTitle}>{t(option.labelKey)}</Text>
+                        <Text style={styles.imageCardSubtitle}>{t(option.subtitleKey)}</Text>
                       </View>
                     </TouchableOpacity>
                   );
@@ -746,16 +738,16 @@ export default function OnboardingScreen({ onComplete }) {
               </View>
 
               <View style={[styles.fieldCard, allergies.includes(NO_ALLERGIES_SENTINEL) && styles.imageCardGridDisabled]}>
-                <Text style={styles.fieldLabel}>OTHER ALLERGIES (OPTIONAL)</Text>
+                <Text style={styles.fieldLabel}>{t('onb_otherAllergies')}</Text>
                 <TextInput
                   style={styles.fieldInput}
-                  placeholder="e.g. Mustard, Celery, Sulphites"
+                  placeholder={t('onb_otherAllergiesPlaceholder')}
                   placeholderTextColor={COLORS.outline}
                   value={customAllergyText}
                   onChangeText={setCustomAllergyText}
                   editable={!allergies.includes(NO_ALLERGIES_SENTINEL)}
                 />
-                <Text style={styles.fieldHint}>Separate multiple entries with commas — we'll flag these by name on your scans.</Text>
+                <Text style={styles.fieldHint}>{t('onb_otherAllergiesHint')}</Text>
               </View>
             </Animated.View>
           ) : null}
@@ -764,12 +756,12 @@ export default function OnboardingScreen({ onComplete }) {
           {step === 5 ? (
             <Animated.View style={[styles.section, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
               <View style={styles.fieldCard}>
-                <Text style={styles.fieldLabel}>LIFE STAGE</Text>
+                <Text style={styles.fieldLabel}>{t('profile_lifeStage')}</Text>
                 <InlinePills
                   options={[
-                    { value: 'none', label: 'Not applicable' },
-                    { value: 'pregnant', label: 'Pregnant' },
-                    { value: 'breastfeeding', label: 'Breastfeeding' },
+                    { value: 'none', label: t('ls_none') },
+                    { value: 'pregnant', label: t('ls_pregnant') },
+                    { value: 'breastfeeding', label: t('ls_breastfeeding') },
                   ]}
                   selected={lifeStage}
                   onSelect={setLifeStage}
@@ -779,8 +771,8 @@ export default function OnboardingScreen({ onComplete }) {
               <View style={styles.conditionSummaryRow}>
                 <Text style={styles.conditionSummaryText}>
                   {conditions.length === 0
-                    ? 'No conditions selected yet'
-                    : `${conditions.length} condition${conditions.length === 1 ? '' : 's'} selected`}
+                    ? t('onb_noConditions')
+                    : t('onb_conditionsSelected', { count: conditions.length })}
                 </Text>
               </View>
 
@@ -793,7 +785,7 @@ export default function OnboardingScreen({ onComplete }) {
                       <View style={[styles.categoryMark, { borderColor: cat.accent }]}>
                         <Text style={[styles.categoryMarkText, { color: cat.accent }]}>{cat.mark}</Text>
                       </View>
-                      <Text style={styles.categoryLabel}>{cat.label}</Text>
+                      <Text style={styles.categoryLabel}>{t(cat.labelKey)}</Text>
                       <View style={[styles.categoryRule, { backgroundColor: cat.accent }]} />
                     </View>
 
@@ -822,7 +814,7 @@ export default function OnboardingScreen({ onComplete }) {
                               >
                                 {selected ? <Text style={styles.conditionCheckboxMark}>✓</Text> : null}
                               </View>
-                              <Text style={styles.conditionTitle}>{def.key}</Text>
+                              <Text style={styles.conditionTitle}>{t(def.labelKey)}</Text>
                             </TouchableOpacity>
                             {selected ? renderConditionDetail(def) : null}
                           </View>
@@ -839,54 +831,69 @@ export default function OnboardingScreen({ onComplete }) {
           {step === 6 ? (
             <Animated.View style={[styles.section, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
               <View style={styles.reviewDarkCard}>
-                <Text style={styles.reviewDarkLabel}>MEMBER IDENTITY</Text>
-                <Text style={styles.reviewDarkName}>{user?.name || 'Your Profile'}</Text>
+                <Text style={styles.reviewDarkLabel}>{t('onb_memberIdentity')}</Text>
+                <Text style={styles.reviewDarkName}>{user?.name || t('onb_yourProfile')}</Text>
                 <View style={styles.reviewDarkRow}>
                   <View>
-                    <Text style={styles.reviewDarkLabel}>AGE / GENDER</Text>
-                    <Text style={styles.reviewDarkValue}>{age || '—'} / {gender}</Text>
+                    <Text style={styles.reviewDarkLabel}>{t('onb_ageGender')}</Text>
+                    <Text style={styles.reviewDarkValue}>{age || '—'} / {t(`gender_${gender === 'Male' ? 'male' : gender === 'Female' ? 'female' : 'other'}`)}</Text>
                   </View>
                   <View>
-                    <Text style={styles.reviewDarkLabel}>FOCUS AREA</Text>
-                    <Text style={styles.reviewDarkValue}>{goal}</Text>
+                    <Text style={styles.reviewDarkLabel}>{t('onb_focusArea')}</Text>
+                    <Text style={styles.reviewDarkValue}>{goal ? t(GOAL_OPTIONS.find((g) => g.value === goal)?.labelKey || 'goal_general') : '—'}</Text>
                   </View>
                 </View>
               </View>
 
               <View style={styles.summaryCard}>
-                <Text style={styles.summaryTitle}>Biological Baseline</Text>
+                <Text style={styles.summaryTitle}>{t('onb_baseline')}</Text>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Height / Weight</Text>
+                  <Text style={styles.summaryLabel}>{t('onb_heightWeight')}</Text>
                   <Text style={styles.summaryValue}>{height || '—'} cm / {weight || '—'} kg</Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Diet Style</Text>
-                  <Text style={styles.summaryValue}>{dietaryPreference || 'Balanced Diet'}</Text>
+                  <Text style={styles.summaryLabel}>{t('onb_dietStyle')}</Text>
+                  <Text style={styles.summaryValue}>
+                    {dietaryPreference
+                      ? t(DIET_PREFS.find((d) => d.value === dietaryPreference)?.labelKey || 'diet_vegetarian')
+                      : t('onb_balancedDiet')}
+                  </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Life Stage</Text>
+                  <Text style={styles.summaryLabel}>{t('profile_lifeStage')}</Text>
                   <Text style={styles.summaryValue}>
-                    {lifeStage === 'none' ? 'Not applicable' : lifeStage === 'pregnant' ? 'Pregnant' : 'Breastfeeding'}
+                    {t(`ls_${lifeStage === 'none' ? 'none' : lifeStage === 'pregnant' ? 'pregnant' : 'breastfeeding'}`)}
                   </Text>
                 </View>
               </View>
 
               <View style={styles.summaryCard}>
-                <Text style={styles.summaryTitle}>Dietary Safety</Text>
+                <Text style={styles.summaryTitle}>{t('onb_dietarySafety')}</Text>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Allergies</Text>
-                  <Text style={styles.summaryValue}>{displayAllergies.length ? displayAllergies.join(', ') : 'No known allergies'}</Text>
+                  <Text style={styles.summaryLabel}>{t('profile_allergies')}</Text>
+                  <Text style={styles.summaryValue}>
+                    {displayAllergies.length
+                      ? displayAllergies.map((a) => {
+                          const option = ALLERGEN_OPTIONS.find((o) => o.value === a);
+                          return option ? t(option.labelKey) : a;
+                        }).join(', ')
+                      : t('onb_noAllergies')}
+                  </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Conditions</Text>
-                  <Text style={styles.summaryValue}>{conditions.length ? conditions.join(', ') : 'None'}</Text>
+                  <Text style={styles.summaryLabel}>{t('profile_conditions')}</Text>
+                  <Text style={styles.summaryValue}>
+                    {conditions.length
+                      ? conditions.map((c) => {
+                          const def = CONDITION_DEFS.find((d) => d.key === c);
+                          return def ? t(def.labelKey) : c;
+                        }).join(', ')
+                      : t('onb_none')}
+                  </Text>
                 </View>
               </View>
 
-              <Text style={styles.reviewFooterText}>
-                Confirming these details unlocks personalized label scanning, tuned to
-                your exact goals, diet, allergies, and the severity of each condition.
-              </Text>
+              <Text style={styles.reviewFooterText}>{t('onb_reviewFooter')}</Text>
             </Animated.View>
           ) : null}
 
@@ -894,7 +901,7 @@ export default function OnboardingScreen({ onComplete }) {
           <View style={styles.navRow}>
             {step > 1 ? (
               <TouchableOpacity style={styles.backButton} onPress={() => setStep(step - 1)} accessibilityRole="button">
-                <Text style={styles.backButtonText}>{'\u2039'} Back</Text>
+                <Text style={styles.backButtonText}>{'\u2039'} {t('onb_back')}</Text>
               </TouchableOpacity>
             ) : (
               <View style={styles.backButtonSpacer} />
@@ -907,7 +914,7 @@ export default function OnboardingScreen({ onComplete }) {
               accessibilityRole="button"
             >
               <Text style={styles.nextButtonText}>
-                {step === totalSteps ? 'Complete Setup' : 'Continue'} {'\u203A'}
+                {step === totalSteps ? t('onb_complete') : t('common_continue')} {'\u203A'}
               </Text>
             </TouchableOpacity>
           </View>

@@ -51,6 +51,7 @@ from app.core.exceptions import (
 
 from app.core.logger import get_logger
 from app.models.response import APIResponse, UploadData
+from app.services.table_layout_normalizer import TableLayoutNormalizer
 from app.utils.image_utils import (
     delete_file,
     is_allowed_extension,
@@ -313,17 +314,44 @@ def enrich_nutrition_values(image, parsed_label: dict, raw_text: str) -> dict:
                 return val
         return 0.0
 
+    def _is_missing(existing) -> bool:
+        if existing is None:
+            return True
+        if isinstance(existing, dict):
+            return existing.get("value") is None
+        return False
+
+    # Canonical units for each field. Never write a unitless fallback
+    # value: a missing unit blocks unit conversion and per-100g scaling.
+    field_units = {
+        "energy_kcal": "kcal",
+        "protein_g": "g",
+        "carbohydrates_g": "g",
+        "total_sugars_g": "g",
+        "total_fat_g": "g",
+        "saturated_fat_g": "g",
+        "sodium_mg": "mg",
+        "fiber_g": "g",
+    }
+
     def set_val(canonical_name: str, keys: tuple, val: float) -> None:
-        if val <= 0:
+        if val < 0:
             return
         extracted[canonical_name] = val
+        unit = field_units.get(canonical_name)
         for k in keys:
             existing = nutr.get(k)
-            if isinstance(existing, dict):
-                if _to_float(existing.get("value")) == 0.0:
-                    existing["value"] = val
-            elif _to_float(existing) == 0.0:
-                nutr[k] = val
+            if _is_missing(existing):
+                # Only fill a truly missing value. A declared 0 (e.g.
+                # trans fat 0 g) is real data and must never be overwritten.
+                if isinstance(existing, dict):
+                    nutr[k] = {
+                        **existing,
+                        "value": val,
+                        "unit": existing.get("unit") or unit,
+                    }
+                elif existing is None:
+                    nutr[k] = {"value": val, "unit": unit, "comparison": None}
 
     # 1. Instant regex extraction directly from OCR raw_text
     regex_specs = [
@@ -473,6 +501,22 @@ async def upload_label_image(file: UploadFile = File(...)):
                 "well-lit photo of the label."
             )
 
+        # 3b. Normalise multi-column tables using the OCR geometry.
+        # Cell repair works best on the original pixels when preprocessing
+        # kept the same dimensions; sharpening/thresholding can erase faint
+        # letters (for example "Sel" -> "S").  Fall back to the
+        # preprocessed image when resizing changed the coordinate space.
+        repair_image = (
+            image
+            if image.shape[:2] == preprocessed_image.shape[:2]
+            else preprocessed_image
+        )
+        cleaned_lines = TableLayoutNormalizer().normalize(
+            cleaned_lines,
+            image=repair_image,
+            ocr_engine=ocr_engine,
+        )
+
         raw_text = text_processor.build_raw_text(cleaned_lines)
         clean_text = text_processor.build_clean_text(cleaned_lines)
 
@@ -483,19 +527,33 @@ async def upload_label_image(file: UploadFile = File(...)):
         extracted_nutrients = enrich_nutrition_values(image, parsed_label, raw_text)
         if extracted_nutrients:
             label_map = {
-                "energy_kcal": "Energy (kcal)",
-                "protein_g": "Protein (g)",
-                "carbohydrates_g": "Carbohydrate (g)",
-                "total_sugars_g": "Total Sugars (g)",
-                "total_fat_g": "Total Fat (g)",
-                "saturated_fat_g": "Saturated Fat (g)",
-                "sodium_mg": "Sodium (mg)",
-                "fiber_g": "Dietary Fiber (g)",
+                "energy_kcal": ("Energy", "kcal"),
+                "protein_g": ("Protein", "g"),
+                "carbohydrates_g": ("Carbohydrate", "g"),
+                "total_sugars_g": ("Total Sugars", "g"),
+                "total_fat_g": ("Total Fat", "g"),
+                "saturated_fat_g": ("Saturated Fat", "g"),
+                "sodium_mg": ("Sodium", "mg"),
+                "fiber_g": ("Dietary Fiber", "g"),
             }
-            synthetic_lines = ["Nutritional Information Per 100g"] + [
-                f"{label_map[k]}: {v}"
+            # Do NOT force a "Per 100g" header on a per-serving label:
+            # the fallback regex above reads the raw printed values, which
+            # may be per serving. Keeping the original basis lets the
+            # pipeline scale them correctly instead of mislabelling them
+            # as per-100g numbers.
+            declared_basis = (parsed_label.get("serving") or {}).get("type")
+            if declared_basis in ("per_100g", "per_100ml"):
+                header_line = (
+                    "Nutritional Information Per 100g"
+                    if declared_basis == "per_100g"
+                    else "Nutritional Information Per 100ml"
+                )
+            else:
+                header_line = "Nutritional Information"
+            synthetic_lines = [header_line] + [
+                f"{label_map[k][0]}: {v} {label_map[k][1]}"
                 for k, v in extracted_nutrients.items()
-                if k in label_map and v > 0
+                if k in label_map and v >= 0
             ]
             if len(synthetic_lines) > 1:
                 synthetic_block = "\n".join(synthetic_lines)

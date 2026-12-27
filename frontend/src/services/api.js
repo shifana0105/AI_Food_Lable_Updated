@@ -2,6 +2,7 @@ import axios from "axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import { hashPassword, randomSalt } from "../utils/sha256";
 
 // ---------------------------------------------------------------------------
 // API Configuration
@@ -107,6 +108,7 @@ const USER_KEY = "nutriscan_user";
 const PROFILE_KEY = "nutriscan_profile";
 const PREFS_KEY = "nutriscan_prefs";
 const CHECKINS_KEY = "nutriscan_checkins";
+const LAST_EMAIL_KEY = "nutriscan_last_email";
 
 // ---------------------------------------------------------------------------
 // Helper for simulated delay
@@ -134,6 +136,30 @@ export async function getStoredUser() {
 
 export async function clearSession() {
   await AsyncStorage.multiRemove([TOKEN_KEY, USER_KEY]);
+}
+
+// ---------------------------------------------------------------------------
+// Remembered email
+// ---------------------------------------------------------------------------
+// Only the email address is remembered — never the password. The login
+// form pre-fills it, and the user can still edit the field.
+
+export async function getRememberedEmail() {
+  try {
+    return (await AsyncStorage.getItem(LAST_EMAIL_KEY)) || "";
+  } catch (e) {
+    return "";
+  }
+}
+
+export async function setRememberedEmail(email) {
+  const cleanEmail = (email || "").toLowerCase().trim();
+  if (!cleanEmail) return;
+  try {
+    await AsyncStorage.setItem(LAST_EMAIL_KEY, cleanEmail);
+  } catch (e) {
+    console.warn("Could not remember email:", e.message);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -180,17 +206,34 @@ export async function loginRequest(email, password) {
     const users = await getLocalUsers();
     const existing = users.find((u) => u.email === cleanEmail);
 
-    if (existing && existing.password === password) {
-      const user = { id: existing.id, name: existing.name, email: existing.email, createdAt: existing.createdAt };
-      const token = "local_token_" + existing.id;
-      return { token, user };
-    }
-
-    if (existing && existing.password !== password) {
+    if (!existing) {
       throw new Error("Invalid email or password.");
     }
 
-    throw new Error("Invalid email or password.");
+    let valid = false;
+
+    if (existing.salt && existing.passwordHash) {
+      valid = hashPassword(password, existing.salt) === existing.passwordHash;
+    } else if (typeof existing.password === "string") {
+      // Older build stored the password as plain text. Verify it once,
+      // then replace it with a salted hash so it is never kept in the
+      // clear again.
+      valid = existing.password === password;
+      if (valid) {
+        existing.salt = randomSalt();
+        existing.passwordHash = hashPassword(password, existing.salt);
+        delete existing.password;
+        await saveLocalUsers(users);
+      }
+    }
+
+    if (!valid) {
+      throw new Error("Invalid email or password.");
+    }
+
+    const user = { id: existing.id, name: existing.name, email: existing.email, createdAt: existing.createdAt };
+    const token = "local_token_" + existing.id;
+    return { token, user };
   }
 }
 
@@ -221,7 +264,9 @@ export async function registerRequest(name, email, password) {
 
     const id = "local_" + Date.now();
     const createdAt = new Date().toISOString();
-    const newUser = { id, name: cleanName, email: cleanEmail, password, createdAt };
+    const salt = randomSalt();
+    // Salted hash only — the plain password is never written.
+    const newUser = { id, name: cleanName, email: cleanEmail, salt, passwordHash: hashPassword(password, salt), createdAt };
     users.push(newUser);
     await saveLocalUsers(users);
 
@@ -394,14 +439,14 @@ export async function findAlternatives(productName, grade, ingredients = []) {
  * @param {object|null} productContext - see ResultScreen's buildProductContext()
  * @returns {Promise<string>} NutriBot's reply text
  */
-export async function sendChatMessage(message, history = [], productContext = null) {
+export async function sendChatMessage(message, history = [], productContext = null, language = "en") {
   try {
     const token = await getToken();
     const profile = await getProfile().catch(() => null);
 
     const response = await api.post(
       "/chat/message",
-      { message, history, profile, productContext },
+      { message, history, profile, productContext, language },
       {
         headers: { Authorization: `Bearer ${token}` },
         // The backend tries up to 3 model candidates with a 15s cap

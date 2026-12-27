@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated, ActivityIndicator } from 'react-native';
 
+import { tGlobal } from '../i18n';
 import { COLORS, SPACING, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 
 export default function SplashScreen() {
+  const t = tGlobal;
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.85)).current;
 
@@ -21,11 +23,11 @@ export default function SplashScreen() {
           <Text style={styles.logoEmblem}>N</Text>
         </View>
         <Text style={styles.title}>NutriScan</Text>
-        <Text style={styles.subtitle}>Organic Precision</Text>
+        <Text style={styles.subtitle}>{t('splash_tagline')}</Text>
       </Animated.View>
       <View style={styles.footer}>
         <ActivityIndicator color={COLORS.secondaryFixed} />
-        <Text style={styles.footerText}>Pure insight in every package.</Text>
+        <Text style={styles.footerText}>{t('splash_footer')}</Text>
       </View>
     </View>
   );

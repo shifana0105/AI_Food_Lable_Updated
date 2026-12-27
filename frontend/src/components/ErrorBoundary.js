@@ -1,6 +1,7 @@
 import { Component } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform } from 'react-native';
 
+import { tGlobal } from '../i18n';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS } from '../constants/theme';
 
 /**
@@ -38,18 +39,15 @@ export default class ErrorBoundary extends Component {
       return (
         <ScrollView contentContainerStyle={styles.container}>
           <View style={styles.card}>
-            <Text style={styles.title}>Something went wrong</Text>
-            <Text style={styles.body}>
-              This screen ran into an unexpected error. Your data is safe — try again,
-              or restart the app if the problem continues.
-            </Text>
+            <Text style={styles.title}>{tGlobal('err_title')}</Text>
+            <Text style={styles.body}>{tGlobal('err_body')}</Text>
             {__DEV__ && this.state.error ? (
               <View style={styles.debugBox}>
                 <Text style={styles.debugText}>{String(this.state.error?.message || this.state.error)}</Text>
               </View>
             ) : null}
             <TouchableOpacity style={styles.button} onPress={this.handleReset} accessibilityRole="button">
-              <Text style={styles.buttonText}>Try Again</Text>
+              <Text style={styles.buttonText}>{tGlobal('common_tryAgain')}</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>

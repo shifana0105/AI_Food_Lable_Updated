@@ -10,11 +10,13 @@ import {
 } from 'react-native';
 
 import { getPreferences, savePreferences } from '../services/api';
+import { useI18n } from '../i18n';
 import { COLORS, SPACING, RADIUS, FONT_SIZES, FONT_FAMILIES, SHADOWS, VIBRANT } from '../constants/theme';
 
 const QUICK_ADD_FAVORITES = ['Avocado', 'Spinach', 'Wild Salmon', 'Blueberries', 'Quinoa', 'Sweet Potato'];
 
 function FoodListEditor({ title, hint, foods, onAdd, onRemove, accent, accentBg, placeholder, quickAdd }) {
+  const { t } = useI18n();
   const [text, setText] = useState('');
 
   function add(value) {
@@ -31,7 +33,7 @@ function FoodListEditor({ title, hint, foods, onAdd, onRemove, accent, accentBg,
       <View style={styles.editorHeaderRow}>
         <Text style={styles.editorTitle}>{title}</Text>
         <View style={[styles.countBadge, { backgroundColor: accentBg }]}>
-          <Text style={[styles.countBadgeText, { color: accent }]}>{foods.length} active</Text>
+          <Text style={[styles.countBadgeText, { color: accent }]}>{t('pref_active', { count: foods.length })}</Text>
         </View>
       </View>
       <Text style={styles.editorHint}>{hint}</Text>
@@ -50,13 +52,13 @@ function FoodListEditor({ title, hint, foods, onAdd, onRemove, accent, accentBg,
           returnKeyType="done"
         />
         <TouchableOpacity style={[styles.addButton, { backgroundColor: accent }]} onPress={() => add()} accessibilityRole="button">
-          <Text style={styles.addButtonText}>Add</Text>
+          <Text style={styles.addButtonText}>{t('common_add')}</Text>
         </TouchableOpacity>
       </View>
 
       {availableQuickAdd.length > 0 ? (
         <View style={styles.quickAddRow}>
-          <Text style={styles.quickAddLabel}>Quick add:</Text>
+          <Text style={styles.quickAddLabel}>{t('pref_quickAdd')}</Text>
           {availableQuickAdd.slice(0, 4).map((f) => (
             <TouchableOpacity key={f} onPress={() => add(f)} accessibilityRole="button">
               <Text style={[styles.quickAddItem, { color: accent }]}>+ {f}</Text>
@@ -67,7 +69,7 @@ function FoodListEditor({ title, hint, foods, onAdd, onRemove, accent, accentBg,
 
       <View style={styles.chips}>
         {foods.length === 0 ? (
-          <Text style={styles.empty}>Nothing added yet</Text>
+          <Text style={styles.empty}>{t('pref_noneAdded')}</Text>
         ) : (
           foods.map((f) => (
             <TouchableOpacity
@@ -87,6 +89,7 @@ function FoodListEditor({ title, hint, foods, onAdd, onRemove, accent, accentBg,
 }
 
 export default function PreferencesScreen() {
+  const { t } = useI18n();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -151,66 +154,59 @@ export default function PreferencesScreen() {
     <ScrollView style={styles.flex} contentContainerStyle={styles.container}>
       {offline ? (
         <View style={styles.banner}>
-          <Text style={styles.bannerText}>
-            Backend unreachable. Changes need the server running to persist.
-          </Text>
+          <Text style={styles.bannerText}>{t('pref_offline')}</Text>
         </View>
       ) : null}
       {saved ? (
         <View style={styles.bannerOk}>
-          <Text style={styles.bannerOkText}>Preferences saved successfully.</Text>
+          <Text style={styles.bannerOkText}>{t('pref_saved')}</Text>
         </View>
       ) : null}
 
-      <Text style={styles.pageTitle}>Food Preferences</Text>
-      <Text style={styles.pageSubtitle}>
-        These shape scan highlights and suggestions — they don't affect allergen safety
-        screening, which always comes from your Health Profile.
-      </Text>
+      <Text style={styles.pageTitle}>{t('pref_title')}</Text>
+      <Text style={styles.pageSubtitle}>{t('pref_subtitle')}</Text>
 
       <FoodListEditor
-        title="Favorite Foods"
-        hint="Ingredients you proactively prefer — flagged as positive matches when detected on a scan."
+        title={t('pref_favTitle')}
+        hint={t('pref_favHint')}
         foods={favouriteFoods}
         accent={VIBRANT.sage}
         accentBg={VIBRANT.sageLight}
-        placeholder="e.g. Blueberries, Quinoa, Sweet Potato..."
+        placeholder={t('pref_favPlaceholder')}
         quickAdd={QUICK_ADD_FAVORITES}
         onAdd={(f) => setFavouriteFoods((prev) => (prev.includes(f) ? prev : [...prev, f]))}
         onRemove={(f) => setFavouriteFoods((prev) => prev.filter((x) => x !== f))}
       />
 
       <FoodListEditor
-        title="Disliked & Avoided Ingredients"
-        hint="Ingredients you'd rather avoid based on taste or lifestyle — not a safety list."
+        title={t('pref_dislikeTitle')}
+        hint={t('pref_dislikeHint')}
         foods={dislikedFoods}
         accent={VIBRANT.berry}
         accentBg={VIBRANT.berryLight}
-        placeholder="e.g. Cilantro, Raisins, Celery..."
+        placeholder={t('pref_dislikePlaceholder')}
         onAdd={(f) => setDislikedFoods((prev) => (prev.includes(f) ? prev : [...prev, f]))}
         onRemove={(f) => setDislikedFoods((prev) => prev.filter((x) => x !== f))}
       />
 
       <View style={styles.safetyNote}>
         <Text style={styles.safetyNoteText}>
-          Have a real allergy (nuts, shellfish, gluten, etc.)? Add it in your{' '}
-          <Text style={styles.safetyNoteLink}>Health Profile → Allergens</Text> instead — that's
-          what actually triggers a safety warning on a scan. This page is for taste, not safety.
+          {t('pref_safetyNote1')}{' '}
+          <Text style={styles.safetyNoteLink}>{t('pref_safetyLink')}</Text>{' '}
+          {t('pref_safetyNote2')}
         </Text>
       </View>
 
       {/* Recently scanned (read-only, from backend) */}
       <View style={styles.recentCard}>
         <View style={styles.recentHeaderRow}>
-          <Text style={styles.recentTitle}>Recently Scanned</Text>
+          <Text style={styles.recentTitle}>{t('pref_recentTitle')}</Text>
           {recentlyScanned.length > 0 ? (
-            <Text style={styles.recentCount}>{recentlyScanned.length} item{recentlyScanned.length === 1 ? '' : 's'}</Text>
+            <Text style={styles.recentCount}>{t('pref_recentCount', { count: recentlyScanned.length })}</Text>
           ) : null}
         </View>
         {recentlyScanned.length === 0 ? (
-          <Text style={styles.recentEmpty}>
-            Your scan history will appear here once you scan food labels.
-          </Text>
+          <Text style={styles.recentEmpty}>{t('pref_recentEmpty')}</Text>
         ) : (
           recentlyScanned.map((item, i) => {
             const name = item.name ?? String(item);
@@ -222,7 +218,7 @@ export default function PreferencesScreen() {
                   <Text style={styles.recentName}>{name}</Text>
                   {item.scannedAt ? (
                     <Text style={styles.recentDate}>
-                      Scanned {new Date(item.scannedAt).toLocaleDateString()}
+                      {t('pref_scannedOn', { date: new Date(item.scannedAt).toLocaleDateString() })}
                     </Text>
                   ) : null}
                 </View>
@@ -233,7 +229,7 @@ export default function PreferencesScreen() {
                     accessibilityRole="button"
                   >
                     <Text style={[styles.recentActionText, { color: isFav ? COLORS.outline : VIBRANT.sage }]}>
-                      {isFav ? '✓ Favorite' : '+ Favorite'}
+                      {isFav ? t('pref_favorited') : t('pref_favorite')}
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -242,7 +238,7 @@ export default function PreferencesScreen() {
                     accessibilityRole="button"
                   >
                     <Text style={[styles.recentActionText, { color: isDisliked ? COLORS.outline : VIBRANT.berry }]}>
-                      {isDisliked ? '✓ Avoided' : '+ Avoid'}
+                      {isDisliked ? t('pref_avoided') : t('pref_avoid')}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -261,7 +257,7 @@ export default function PreferencesScreen() {
         {saving ? (
           <ActivityIndicator color={COLORS.white} />
         ) : (
-          <Text style={styles.saveButtonText}>Save Preferences</Text>
+          <Text style={styles.saveButtonText}>{t('pref_save')}</Text>
         )}
       </TouchableOpacity>
     </ScrollView>

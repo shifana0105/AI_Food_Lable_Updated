@@ -80,10 +80,21 @@ class ParsedServing(BaseModel):
 
 
 class ParsedNutritionValue(BaseModel):
-    """Single nutrition value."""
+    """Single nutrition value.
+
+    ``comparison`` keeps the qualifier printed on the label when the
+    amount is a threshold or an approximation, so the UI never turns
+    "less than 1 g" into the exact value 1 g:
+    ``'<'`` (less than), ``'>'`` (greater than), ``'~'`` (about).
+    ``None`` means the number is exact.
+    """
 
     value: float | None = None
     unit: str | None = None
+    comparison: str | None = Field(
+        default=None,
+        description="Threshold/approximation marker: '<', '>' or '~'; null when exact.",
+    )
 
 
 class ParsedNutrition(BaseModel):
@@ -134,6 +145,23 @@ class ParsedLabel(BaseModel):
     ingredients: List[str] = Field(default_factory=list)
 
     allergens: List[str] = Field(default_factory=list)
+
+    allergen_info: dict | None = Field(
+        default=None,
+        description="Structured allergen assessment with declaration / "
+        "ingredient / may-contain / insufficient-information states.",
+    )
+
+    nutrition_basis: dict | None = Field(
+        default=None,
+        description="Declared serving basis and per-100 conversion details.",
+    )
+
+    label_standard: str | None = Field(
+        default=None,
+        description="Daily Value / reference standard detected on the label "
+        "(FDA, EU, or unknown).",
+    )
 
 
 class PredictionResult(BaseModel):
